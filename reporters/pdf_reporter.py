@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fpdf import FPDF
 
+from core.exceptions import ConfigurationError
 from core.models import Finding, Severity
 
 from .base import BaseReporter
@@ -95,4 +96,6 @@ class PDFReporter(BaseReporter):
         for candidate in FONT_CANDIDATES:
             if candidate.is_file():
                 return candidate
-        raise RuntimeError("No se encontró una fuente TrueType compatible con Unicode.")
+        raise ConfigurationError(
+            "No se encontró una fuente TrueType compatible con Unicode."
+        )

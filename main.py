@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from azure_auditor import AzureSecurityAuditor
-from core.exceptions import CSPMError
+from core.exceptions import ConfigurationError, CSPMError
 from core.logger import setup_logging
 from core.models import Finding, Severity
 from cspm_auditor import AWSSecurityAuditor
@@ -89,7 +89,7 @@ def collect_findings(provider: str) -> list[Finding]:
     if provider in ("azure", "all"):
         storage_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
         if not storage_account_url:
-            raise ValueError(
+            raise ConfigurationError(
                 "AZURE_STORAGE_ACCOUNT_URL es obligatorio para auditar Azure."
             )
         findings.extend(AzureSecurityAuditor(storage_account_url).audit())
@@ -103,7 +103,7 @@ def validate_credentials(provider: str) -> None:
     if provider in ("azure", "all"):
         storage_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
         if not storage_account_url:
-            raise ValueError(
+            raise ConfigurationError(
                 "AZURE_STORAGE_ACCOUNT_URL es obligatorio para validar Azure."
             )
         AzureSecurityAuditor(storage_account_url).check_credentials()
@@ -143,18 +143,34 @@ def _severity_at_least(findings: Sequence[Finding], threshold: str) -> bool:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Punto de entrada de la CLI."""
+    """Punto de entrada de la CLI.
+
+    Códigos de salida: 0 (correcto), 1 (umbral de ``--fail-on-severity``
+    alcanzado) y 2 (error de configuración, credenciales u operativo).
+    Los errores esperados se muestran como un mensaje de una línea; la traza
+    completa solo aparece con ``--verbose``.
+    """
     args = build_parser().parse_args(argv)
     setup_logging(args.verbose)
     try:
-        if args.dry_run:
-            validate_credentials(args.provider)
-            print("Credenciales válidas")
-            return 0
-        collected_findings = collect_findings(args.provider)
+        return _run(args)
     except CSPMError as error:
-        LOGGER.error("%s", error)
+        LOGGER.error("%s", error, exc_info=args.verbose)
         return 2
+    except OSError as error:
+        LOGGER.error(
+            "Error de E/S escribiendo los reportes: %s", error, exc_info=args.verbose
+        )
+        return 2
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Ejecuta la auditoría y genera los reportes; puede lanzar CSPMError."""
+    if args.dry_run:
+        validate_credentials(args.provider)
+        print("Credenciales válidas")
+        return 0
+    collected_findings = collect_findings(args.provider)
 
     should_fail = bool(
         args.fail_on_severity

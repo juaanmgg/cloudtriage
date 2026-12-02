@@ -12,7 +12,11 @@ from azure.identity import DefaultAzureCredential
 from azure.storage.blob import BlobServiceClient
 
 from core.base import BaseAuditor
-from core.exceptions import AuthenticationError, ResourceAccessError
+from core.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    ResourceAccessError,
+)
 from core.models import CloudProvider, Finding, Severity
 
 LOGGER = logging.getLogger(__name__)
@@ -28,7 +32,9 @@ class AzureSecurityAuditor(BaseAuditor):
         blob_service_client: Any | None = None,
     ) -> None:
         if not self._is_valid_storage_url(storage_account_url):
-            raise ValueError("storage_account_url debe ser una URL HTTPS válida.")
+            raise ConfigurationError(
+                "storage_account_url debe ser una URL HTTPS válida."
+            )
         self.storage_account_url = storage_account_url
         self.credential = credential
         if blob_service_client is None:

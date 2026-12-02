@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from azure_auditor import AzureSecurityAuditor
+from core.exceptions import ConfigurationError
 
 
 @patch("azure_auditor.DefaultAzureCredential")
@@ -109,5 +110,5 @@ def test_container_inspection_uses_bounded_thread_pool(mock_executor):
 )
 def test_storage_account_url_requires_valid_https(storage_account_url):
     """Rechaza URLs nulas, HTTP y URLs HTTPS sin hostname."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ConfigurationError):
         AzureSecurityAuditor(storage_account_url)

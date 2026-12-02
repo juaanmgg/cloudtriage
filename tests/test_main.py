@@ -2,8 +2,14 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 import main
-from core.exceptions import AuthenticationError
+from core.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    ResourceAccessError,
+)
 from core.models import CloudProvider, Finding, Severity
 
 
@@ -96,3 +102,77 @@ def test_authentication_error_returns_two():
         side_effect=AuthenticationError("credenciales inválidas"),
     ):
         assert main.main([]) == 2
+
+
+# ---------------------------------------------------------------------------
+# Códigos de salida y mensajes de error limpios
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AuthenticationError("credenciales inválidas"),
+        ConfigurationError("falta configuración"),
+        ResourceAccessError("no se pudo leer"),
+    ],
+)
+def test_expected_errors_exit_two_without_traceback(error, capsys, caplog):
+    with patch("main.collect_findings", side_effect=error):
+        assert main.main([]) == 2
+
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.out + captured.err + caplog.text
+    assert str(error) in caplog.text
+
+
+def test_verbose_includes_traceback_for_expected_errors(caplog):
+    with patch(
+        "main.collect_findings", side_effect=ConfigurationError("falta configuración")
+    ):
+        assert main.main(["--verbose"]) == 2
+
+    assert "Traceback" in caplog.text
+
+
+def test_dry_run_configuration_error_exits_two(caplog):
+    with patch(
+        "main.validate_credentials", side_effect=ConfigurationError("sin suscripción")
+    ):
+        assert main.main(["--dry-run"]) == 2
+
+    assert "sin suscripción" in caplog.text
+
+
+def test_report_generation_configuration_error_exits_two(tmp_path, caplog):
+    with (
+        patch("main.collect_findings", return_value=[make_finding()]),
+        patch(
+            "main.generate_reports",
+            side_effect=ConfigurationError("No se encontró una fuente"),
+        ),
+    ):
+        assert main.main(["--output-dir", str(tmp_path)]) == 2
+
+    assert "No se encontró una fuente" in caplog.text
+
+
+def test_unwritable_output_dir_exits_two(tmp_path, caplog):
+    blocker = tmp_path / "fichero"
+    blocker.write_text("no soy un directorio")
+    with patch("main.collect_findings", return_value=[make_finding()]):
+        assert main.main(["--output-dir", str(blocker / "reportes")]) == 2
+
+    assert "Error de E/S" in caplog.text
+    assert "Traceback" not in caplog.text
+
+
+def test_no_findings_exits_zero(tmp_path):
+    with patch("main.collect_findings", return_value=[]):
+        assert main.main(["--output-dir", str(tmp_path)]) == 0
+
+
+def test_azure_without_storage_url_exits_two(monkeypatch, caplog):
+    monkeypatch.delenv("AZURE_STORAGE_ACCOUNT_URL", raising=False)
+    assert main.main(["--provider", "azure"]) == 2
+    assert "AZURE_STORAGE_ACCOUNT_URL" in caplog.text
