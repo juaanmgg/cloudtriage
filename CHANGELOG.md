@@ -49,6 +49,7 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- Variable de entorno `CSPM_PDF_FONT` para indicar la fuente TTF del PDF.
 - EC2 multi-región: se auditan todas las regiones habilitadas en la cuenta
   (`ec2:DescribeRegions`), en paralelo. Nuevo flag `--regions` para limitarlas.
 - Nuevo check `open-rdp` (CRITICAL): puerto 3389 abierto a `0.0.0.0/0` o `::/0`.
@@ -70,3 +71,9 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - Código de salida 2 si **todos** los checks fallaron.
 - `pytest` sale de `requirements.txt`; las herramientas de desarrollo están en
   `requirements-dev.txt`.
+
+### Corregido
+
+- El PDF fallaba en Docker (`python:3.10-slim` no trae fuentes): la imagen
+  instala `fonts-dejavu-core`. Si no hay fuente se muestra un error de
+  configuración que explica cómo solucionarlo, en lugar de un traceback.

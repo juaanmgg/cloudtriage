@@ -4,8 +4,10 @@ from datetime import datetime, timezone
 from typing import ClassVar
 from unittest.mock import patch
 
+import pytest
 from fpdf import FPDF
 
+from core.exceptions import ConfigurationError
 from core.models import (
     CloudProvider,
     Finding,
@@ -170,3 +172,49 @@ def test_pdf_reporter_without_findings_says_so(tmp_path):
     texts = _pdf_texts(sample_report(findings=(), errors=()), tmp_path)
 
     assert "No se encontraron hallazgos." in texts
+
+
+# ---------------------------------------------------------------------------
+# Selección de fuente del PDF
+# ---------------------------------------------------------------------------
+
+
+def test_pdf_font_can_be_overridden_with_env_var(tmp_path, monkeypatch):
+    font = tmp_path / "MiFuente.ttf"
+    font.write_bytes(b"ttf")
+    monkeypatch.setenv("CSPM_PDF_FONT", str(font))
+
+    assert PDFReporter._font_path() == font
+
+
+def test_pdf_font_override_must_exist(tmp_path, monkeypatch):
+    monkeypatch.setenv("CSPM_PDF_FONT", str(tmp_path / "no-existe.ttf"))
+
+    with pytest.raises(ConfigurationError, match="CSPM_PDF_FONT"):
+        PDFReporter._font_path()
+
+
+def test_pdf_font_missing_raises_configuration_error_with_fix(monkeypatch):
+    monkeypatch.delenv("CSPM_PDF_FONT", raising=False)
+    monkeypatch.setattr("reporters.pdf_reporter.FONT_CANDIDATES", ())
+
+    with pytest.raises(ConfigurationError) as error:
+        PDFReporter._font_path()
+
+    message = str(error.value)
+    assert "fonts-dejavu-core" in message
+    assert "CSPM_PDF_FONT" in message
+
+
+def test_cli_without_font_exits_two_but_csv_still_works(tmp_path, monkeypatch, caplog):
+    import main
+
+    monkeypatch.delenv("CSPM_PDF_FONT", raising=False)
+    monkeypatch.setattr("reporters.pdf_reporter.FONT_CANDIDATES", ())
+    outcome = main.AuditOutcome(providers=[CloudProvider.AWS], checks_run=1)
+
+    with patch("main.run_audits", return_value=outcome):
+        assert main.main(["--format", "pdf", "--output-dir", str(tmp_path)]) == 2
+        assert "fonts-dejavu-core" in caplog.text
+        assert "Traceback" not in caplog.text
+        assert main.main(["--format", "csv", "--output-dir", str(tmp_path)]) == 0

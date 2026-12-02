@@ -1,5 +1,6 @@
 """PDF report generation with Unicode font support."""
 
+import os
 from pathlib import Path
 
 from fpdf import FPDF
@@ -8,6 +9,9 @@ from core.exceptions import ConfigurationError
 from core.models import ScanReport, Severity
 
 from .base import BaseReporter
+
+# Variable de entorno para forzar la fuente TTF del PDF.
+FONT_ENV_VAR = "CSPM_PDF_FONT"
 
 # Rutas candidatas ordenadas por plataforma y distribución.
 # Windows primero, luego Linux/Debian, luego macOS.
@@ -145,9 +149,23 @@ class PDFReporter(BaseReporter):
 
     @staticmethod
     def _font_path() -> Path:
+        """Return the TTF font: ``CSPM_PDF_FONT`` or the first known candidate."""
+        override = os.getenv(FONT_ENV_VAR)
+        if override:
+            font = Path(override).expanduser()
+            if not font.is_file():
+                raise ConfigurationError(
+                    f"{FONT_ENV_VAR}={override} no apunta a un fichero de fuente "
+                    "existente. Indica la ruta a una fuente TrueType (.ttf) "
+                    "con soporte Unicode."
+                )
+            return font
         for candidate in FONT_CANDIDATES:
             if candidate.is_file():
                 return candidate
         raise ConfigurationError(
-            "No se encontró una fuente TrueType compatible con Unicode."
+            "No se encontró una fuente TrueType compatible con Unicode para el "
+            "reporte PDF. Instala DejaVu (Debian/Ubuntu: apt-get install "
+            f"fonts-dejavu-core), define {FONT_ENV_VAR} con la ruta a un .ttf "
+            "o usa --format csv/json."
         )

@@ -102,3 +102,7 @@ Ejecuta la auditoría pasando argumentos de la CLI al contenedor:
 ```bash
 docker run --rm cspm-ligero-aws --provider aws --format all --output-dir /app/reportes
 ```
+
+La imagen incluye la fuente DejaVu (`fonts-dejavu-core`) para el PDF. Fuera de
+Docker, si el sistema no tiene una fuente Unicode conocida, instala DejaVu o
+indica la ruta a un `.ttf` con `CSPM_PDF_FONT=/ruta/a/fuente.ttf`.
