@@ -23,8 +23,28 @@ class FakeSession:
     def client(self, service_name, region_name=None, config=None):
         key = (service_name, region_name)
         if key not in self.clients:
-            self.clients[key] = MagicMock(name=f"{service_name}@{region_name}")
+            client = MagicMock(name=f"{service_name}@{region_name}")
+            if service_name == "iam":
+                # Por defecto, credential report vacío y ya generado.
+                client.generate_credential_report.return_value = {"State": "COMPLETE"}
+                client.get_credential_report.return_value = {
+                    "Content": b"user,arn,password_enabled,mfa_active\n"
+                }
+            self.clients[key] = client
         return self.clients[key]
+
+
+@pytest.fixture(autouse=True)
+def no_real_sleep_in_auditor(monkeypatch):
+    """Falla en vez de esperar si el auditor llama al time.sleep real."""
+    import cspm_auditor
+
+    def forbidden_sleep(seconds):
+        raise AssertionError(
+            f"time.sleep({seconds}) real en un test: inyecta auditor.sleep"
+        )
+
+    monkeypatch.setattr(cspm_auditor.time, "sleep", forbidden_sleep)
 
 
 @pytest.fixture

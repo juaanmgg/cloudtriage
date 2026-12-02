@@ -55,6 +55,7 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- Nuevo check `root-mfa` (CRITICAL): cuenta raíz sin MFA.
 - Variable de entorno `CSPM_PDF_FONT` para indicar la fuente TTF del PDF.
 - EC2 multi-región: se auditan todas las regiones habilitadas en la cuenta
   (`ec2:DescribeRegions`), en paralelo. Nuevo flag `--regions` para limitarlas.
@@ -88,3 +89,6 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   bucket, y el estado de la política (`GetBucketPolicyStatus`). Las llamadas
   por bucket usan un cliente en la región del bucket. Un `AccessDenied` en un
   bucket es un error parcial.
+- IAM MFA: falsos positivos. Se usa el credential report de IAM: solo se
+  reportan usuarios con contraseña de consola (`password_enabled`) y sin MFA;
+  los usuarios con solo claves programáticas ya no se marcan.

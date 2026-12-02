@@ -1,9 +1,12 @@
 """AWS security posture auditor."""
 
+import csv
+import io
 import logging
 import os
 import re
 import threading
+import time
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -73,6 +76,10 @@ WORLD_IPV6 = "::/0"
 PORTLESS_PROTOCOLS = frozenset({"icmp", "icmpv6", "1", "58"})
 
 
+CHECK_IAM = "iam-mfa"
+ROOT_ACCOUNT_USER = "<root_account>"
+CREDENTIAL_REPORT_TIMEOUT_SECONDS = 60.0
+CREDENTIAL_REPORT_POLL_SECONDS = 2.0
 CHECK_S3 = "public-s3"
 NO_PUBLIC_ACCESS_BLOCK = "NoSuchPublicAccessBlockConfiguration"
 PUBLIC_ACCESS_BLOCK_OPTIONS = (
@@ -107,6 +114,12 @@ def bucket_region_from_location(location_constraint: str | None) -> str:
     if location_constraint == "EU":
         return "eu-west-1"
     return location_constraint
+
+
+def account_from_arn(arn: str) -> str:
+    """Return the account id of an ARN (``arn:aws:iam::123456789012:root``)."""
+    parts = arn.split(":")
+    return parts[4] if len(parts) > 4 and parts[4] else "desconocida"
 
 
 def error_code(error: ClientError) -> str:
@@ -182,6 +195,9 @@ class AWSSecurityAuditor(BaseAuditor):
         self._session = session if session is not None else boto3
         self._clients: dict[tuple[str, str], Any] = {}
         self._clients_lock = threading.Lock()
+        # Inyectables para que los tests no esperen de verdad.
+        self.sleep = time.sleep
+        self.monotonic = time.monotonic
         self.iam_client = self._client("iam")
         self.ec2_client = self._client("ec2")
         self.s3_client = self._client("s3")
@@ -205,7 +221,7 @@ class AWSSecurityAuditor(BaseAuditor):
         A failing check is recorded in :attr:`errors` and the next one runs.
         """
         self.regions = self.resolve_regions()
-        yield from self.run_check("iam-mfa", self.check_iam_mfa)
+        yield from self.run_check(CHECK_IAM, self.check_iam_mfa)
         yield from self.run_check("open-ports", self.check_open_ports)
         yield from self.run_check(CHECK_S3, self.check_public_s3_buckets)
 
@@ -238,32 +254,58 @@ class AWSSecurityAuditor(BaseAuditor):
             ) from error
 
     def check_iam_mfa(self) -> Iterator[Finding]:
-        """Yield IAM users without an MFA device using concurrent checks."""
-        LOGGER.info("Auditando usuarios IAM (MFA)...")
-        paginator = self.iam_client.get_paginator("list_users")
-        users = [user for page in paginator.paginate() for user in page["Users"]]
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            for finding in executor.map(self._check_user_mfa, users):
-                if finding is not None:
-                    yield finding
+        """Yield console users and the root account without MFA.
 
-    def _check_user_mfa(self, user: dict[str, Any]) -> Finding | None:
-        username = user["UserName"]
-        try:
-            if self.iam_client.list_mfa_devices(UserName=username)["MFADevices"]:
-                return None
-        except (ClientError, BotoCoreError) as error:
-            self.handle_resource_error("iam-mfa", username, error)
-            return None
-        return self._finding(
-            "iam-mfa",
-            username,
-            Severity.HIGH,
-            "IAM",
-            f"Usuario IAM: {username}",
-            "El usuario no tiene Autenticación Multifactor (MFA) habilitada.",
-            "Habilita MFA para el usuario IAM.",
-        )
+        Uses the IAM credential report: a user that only has access keys
+        (``password_enabled == false``) is not reported.
+        """
+        LOGGER.info("Auditando MFA de IAM (credential report)...")
+        for row in self.credential_report():
+            user = row.get("user", "")
+            mfa_active = row.get("mfa_active", "").lower() == "true"
+            if mfa_active:
+                continue
+            if user == ROOT_ACCOUNT_USER:
+                account_id = account_from_arn(row.get("arn", ""))
+                yield self._finding(
+                    "root-mfa",
+                    account_id,
+                    Severity.CRITICAL,
+                    "IAM",
+                    f"Cuenta raíz: {account_id}",
+                    "La cuenta raíz no tiene Autenticación Multifactor (MFA) "
+                    "habilitada.",
+                    "Activa MFA (preferiblemente hardware o passkey) en el usuario "
+                    "raíz y evita usarlo en el día a día.",
+                )
+            elif row.get("password_enabled", "").lower() == "true":
+                yield self._finding(
+                    CHECK_IAM,
+                    user,
+                    Severity.HIGH,
+                    "IAM",
+                    f"Usuario IAM: {user}",
+                    "El usuario no tiene Autenticación Multifactor (MFA) habilitada.",
+                    "Habilita MFA para el usuario IAM.",
+                )
+
+    def credential_report(self) -> list[dict[str, str]]:
+        """Generate the IAM credential report, wait until COMPLETE and parse it."""
+        deadline = self.monotonic() + CREDENTIAL_REPORT_TIMEOUT_SECONDS
+        while True:
+            state = self.iam_client.generate_credential_report().get("State")
+            if state == "COMPLETE":
+                break
+            if self.monotonic() >= deadline:
+                raise ResourceAccessError(
+                    "El credential report de IAM no se completó en "
+                    f"{CREDENTIAL_REPORT_TIMEOUT_SECONDS:.0f} s (estado: {state})."
+                )
+            LOGGER.debug("Credential report en estado %s; esperando...", state)
+            self.sleep(CREDENTIAL_REPORT_POLL_SECONDS)
+        content = self.iam_client.get_credential_report()["Content"]
+        text = content.decode("utf-8") if isinstance(content, bytes) else str(content)
+        return list(csv.DictReader(io.StringIO(text)))
 
     def resolve_regions(self) -> list[str]:
         """Return the regions to audit: enabled regions, optionally filtered.

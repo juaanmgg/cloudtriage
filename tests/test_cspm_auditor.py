@@ -1,7 +1,7 @@
 """Tests de orquestación del auditor de AWS (checks, credenciales y errores).
 
-Los checks concretos tienen sus propios ficheros: test_aws_ec2.py,
-test_aws_s3.py y los tests de IAM de este fichero.
+Los checks concretos tienen sus propios ficheros: test_aws_iam.py,
+test_aws_ec2.py y test_aws_s3.py.
 """
 
 from unittest.mock import MagicMock, patch
@@ -22,17 +22,13 @@ def client_error(code: str, operation: str = "Operation") -> ClientError:
     return ClientError({"Error": {"Code": code, "Message": code}}, operation)
 
 
-def _iam_paginator(users: list) -> MagicMock:
-    """Mock de paginador IAM list_users con una sola página."""
-    paginator = MagicMock()
-    paginator.paginate.return_value = [{"Users": users}]
-    return paginator
-
-
 def quiet_account(fake_session, regions=("us-east-1",)):
     """Cuenta sin hallazgos: IAM vacío, sin SG abiertos y PAB de cuenta completo."""
     iam = fake_session.client("iam", "us-east-1")
-    iam.get_paginator.return_value = _iam_paginator([])
+    iam.generate_credential_report.return_value = {"State": "COMPLETE"}
+    iam.get_credential_report.return_value = {
+        "Content": b"user,arn,password_enabled,mfa_active\n"
+    }
     ec2 = fake_session.client("ec2", "us-east-1")
     ec2.describe_regions.return_value = {
         "Regions": [{"RegionName": region} for region in regions]
@@ -77,7 +73,9 @@ def test_cloud_security_auditor_alias_is_kept():
 
 def test_failing_check_is_recorded_and_audit_continues(fake_session):
     iam = quiet_account(fake_session)
-    iam.get_paginator.side_effect = client_error("AccessDenied", "ListUsers")
+    iam.generate_credential_report.side_effect = client_error(
+        "AccessDenied", "GenerateCredentialReport"
+    )
 
     auditor = AWSSecurityAuditor(session=fake_session)
     findings = list(auditor.audit())
@@ -92,7 +90,7 @@ def test_failing_check_is_recorded_and_audit_continues(fake_session):
 def test_every_check_failing_is_reported(fake_session):
     iam = quiet_account(fake_session)
     denied = client_error("AccessDenied")
-    iam.get_paginator.side_effect = denied
+    iam.generate_credential_report.side_effect = denied
     fake_session.client("ec2", "us-east-1").get_paginator.side_effect = denied
     fake_session.client("s3", "us-east-1").get_paginator.side_effect = denied
     fake_session.client("s3control", "us-east-1").get_public_access_block.side_effect = (
@@ -114,7 +112,7 @@ def test_every_check_failing_is_reported(fake_session):
     "error", [NoCredentialsError(), PartialCredentialsError(provider="env", cred_var="x")]
 )
 def test_missing_credentials_abort_the_audit(fake_session, error):
-    quiet_account(fake_session).get_paginator.side_effect = error
+    quiet_account(fake_session).generate_credential_report.side_effect = error
 
     with pytest.raises(AuthenticationError):
         list(AWSSecurityAuditor(session=fake_session).audit())
@@ -130,7 +128,9 @@ def test_missing_credentials_abort_the_audit(fake_session, error):
     ],
 )
 def test_invalid_credentials_abort_the_audit(fake_session, code):
-    quiet_account(fake_session).get_paginator.side_effect = client_error(code)
+    quiet_account(fake_session).generate_credential_report.side_effect = (
+        client_error(code)
+    )
 
     with pytest.raises(AuthenticationError):
         list(AWSSecurityAuditor(session=fake_session).audit())
@@ -172,50 +172,4 @@ def test_default_session_is_boto3(monkeypatch):
         "iam",
         "ec2",
         "s3",
-    }
-
-
-# ---------------------------------------------------------------------------
-# Tests IAM MFA
-# ---------------------------------------------------------------------------
-
-
-def test_check_iam_mfa_detects_missing_mfa(fake_session):
-    """Detecta y registra un usuario IAM que no tiene dispositivos MFA."""
-    iam_client = fake_session.client("iam", "us-east-1")
-    iam_client.get_paginator.return_value = _iam_paginator(
-        [{"UserName": "usuario-sin-mfa"}]
-    )
-    iam_client.list_mfa_devices.return_value = {"MFADevices": []}
-
-    findings = list(AWSSecurityAuditor(session=fake_session).check_iam_mfa())
-
-    assert [finding.to_dict() for finding in findings] == [
-        {
-            "Recurso": "Usuario IAM: usuario-sin-mfa",
-            "Servicio": "IAM",
-            "Riesgo": "Alto",
-            "Descripción": (
-                "El usuario no tiene Autenticación Multifactor (MFA) habilitada."
-            ),
-        }
-    ]
-
-
-def test_check_iam_mfa_paginates_all_pages(fake_session):
-    """Audita usuarios distribuidos en múltiples páginas del paginador IAM."""
-    iam_client = fake_session.client("iam", "us-east-1")
-    paginator = MagicMock()
-    paginator.paginate.return_value = [
-        {"Users": [{"UserName": "user-p1"}]},
-        {"Users": [{"UserName": "user-p2"}]},
-    ]
-    iam_client.get_paginator.return_value = paginator
-    iam_client.list_mfa_devices.return_value = {"MFADevices": []}
-
-    findings = list(AWSSecurityAuditor(session=fake_session).check_iam_mfa())
-
-    assert {f.resource for f in findings} == {
-        "Usuario IAM: user-p1",
-        "Usuario IAM: user-p2",
     }
