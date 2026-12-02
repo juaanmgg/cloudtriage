@@ -8,21 +8,47 @@
 
 Una herramienta CLI de auditoría de seguridad automatizada diseñada para identificar malas configuraciones en entornos **AWS** y **Azure**. Ideal para integraciones en pipelines de DevSecOps y revisiones continuas de infraestructura.
 
-## 🎯 Características Principales
+## 🎯 Checks
 
-- **AWS Audit:**
-  - Identificación de usuarios IAM sin Autenticación Multifactor (MFA).
-  - Detección de Security Groups con el puerto 22 (SSH) abierto a `0.0.0.0/0`.
-  - Verificación de bloqueos de acceso público en Buckets S3.
-- **Azure Audit:**
-  - Detección de cuentas de almacenamiento y contenedores Blob con acceso anónimo habilitado.
-- **CLI Avanzada:** Filtrado por proveedor, nivel de severidad y múltiples formatos de exportación (CSV / JSON / PDF).
-- **CI/CD Integrado:** Pruebas unitarias automáticas con `pytest` y ejecución programada semanal con GitHub Actions.
+| Proveedor | Check | Severidad | Qué detecta |
+| :--- | :--- | :--- | :--- |
+| AWS | `root-mfa` | CRITICAL | Cuenta raíz sin MFA (credential report de IAM). |
+| AWS | `iam-mfa` | HIGH | Usuarios IAM **con contraseña de consola** y sin MFA. Los usuarios solo programáticos no se marcan. |
+| AWS | `open-ssh` | CRITICAL | Security Groups con el puerto 22 abierto a `0.0.0.0/0` o `::/0`, en **todas las regiones habilitadas**. |
+| AWS | `open-rdp` | CRITICAL | Ídem para el puerto 3389 (RDP). |
+| AWS | `s3-public-policy` | CRITICAL | Bucket público por su política (`GetBucketPolicyStatus`). |
+| AWS | `s3-public-access-block` | MEDIUM | Bucket sin Block Public Access efectivo (cuenta + bucket) aunque no sea público. Si la cuenta tiene las 4 opciones activadas no se reporta ningún bucket. |
+| Azure | `account-public` | CRITICAL | Storage Account con `allowBlobPublicAccess = true`. |
+| Azure | `container-public` | HIGH | Contenedor con acceso público `Blob` o `Container`. |
+
+Además:
+
+- **Errores parciales:** si un recurso, región o check no se puede auditar (por
+  ejemplo, `AccessDenied` en un bucket o una región sin permisos), se registra como
+  error, se muestra como WARNING y la auditoría continúa. Los errores aparecen en el
+  JSON y en el PDF. Las credenciales inválidas sí abortan la ejecución.
+- **Reportes** en CSV, JSON y PDF, y un resumen final por severidad en la consola.
 
 ## 🚀 Requisitos Previos
 
 - Python 3.10+
-- Credenciales de AWS (`aws configure`) y/o credenciales de Azure (`az login` o variables de entorno).
+- Credenciales de AWS (`aws configure`, variables de entorno, SSO, rol...) y/o de
+  Azure (`az login`, variables de entorno o identidad administrada).
+
+### AWS: permisos mínimos
+
+Basta con la política gestionada de AWS **`SecurityAudit`** (solo lectura), que
+cubre todas las llamadas del auditor:
+
+| Check | Acciones |
+| :--- | :--- |
+| IAM | `iam:GenerateCredentialReport`, `iam:GetCredentialReport` |
+| EC2 | `ec2:DescribeRegions`, `ec2:DescribeSecurityGroups` |
+| S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`, `s3:GetBucketPolicyStatus`, `s3:GetAccountPublicAccessBlock` |
+
+La región de `AWS_DEFAULT_REGION` (por defecto `us-east-1`) se usa para los
+servicios globales y para listar regiones; el check de EC2 recorre todas las
+regiones habilitadas en la cuenta, salvo que se limite con `--regions`.
 
 ### Azure: configuración y permisos mínimos
 
@@ -37,20 +63,30 @@ obtienen con `DefaultAzureCredential` (`az login`, variables `AZURE_CLIENT_ID` /
 | `AZURE_SUBSCRIPTION_ID` | Suscripción a auditar si no se pasa el flag. |
 | _(ninguna)_ | Se auditan todas las suscripciones activas visibles para la identidad. |
 
+> **Cambio respecto a la versión 1.x:** `AZURE_STORAGE_ACCOUNT_URL` ya no se usa.
+> Consulta el [CHANGELOG](CHANGELOG.md).
+
 ## 🛠️ Uso de la CLI
 
 ```bash
 # Instalación de dependencias de ejecución
 pip install -r requirements.txt
 
-# Ejecución por defecto (AWS, todos los formatos y severidades)
+# Ejecución por defecto (AWS, todas las regiones, todos los formatos y severidades)
 python main.py
 
-# Escanear una suscripción de Azure filtrando solo hallazgos críticos y exportando a PDF
-AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" python main.py --provider azure --min-severity CRITICAL --format pdf
+# AWS limitado a dos regiones, fallando (código 1) si hay hallazgos CRITICAL
+python main.py --regions eu-west-1,us-east-1 --fail-on-severity CRITICAL
 
-# Escanear AWS y Azure consolidando reportes en una carpeta específica
+# Una suscripción de Azure, solo hallazgos críticos, en PDF
+AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" \
+  python main.py --provider azure --min-severity CRITICAL --format pdf
+
+# AWS y Azure, con los reportes en una carpeta específica
 python main.py --provider all --output-dir ./reportes
+
+# Validar credenciales sin auditar
+python main.py --provider all --dry-run
 ```
 
 ## 📋 Opciones de la CLI
@@ -60,36 +96,91 @@ python main.py --provider all --output-dir ./reportes
 | `--provider` | `aws`, `azure`, `all` | `aws` | Proveedor cloud a auditar |
 | `--format` | `csv`, `pdf`, `json`, `all` | `all` | Formato de generación del reporte |
 | `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` (todos) | Severidad mínima incluida en los reportes |
-| `--regions` | Lista separada por comas | Todas las habilitadas | Regiones de AWS para los checks regionales (EC2) |
+| `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Devuelve 1 si aparece esta severidad o una superior |
+| `--regions` | Regiones separadas por comas | Todas las habilitadas | Regiones de AWS para el check de EC2 |
 | `--azure-subscription` | Id de suscripción (GUID) | `AZURE_SUBSCRIPTION_ID` o todas | Suscripción de Azure a auditar |
 | `--output-dir` | Ruta de directorio | `.` | Carpeta donde se guardarán los reportes |
-| `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Devuelve 1 si se alcanza la severidad indicada |
-
-> Los valores antiguos en español (`Crítico`, `Alto`, `Medio`, `Bajo`, `Todos`) se
-> siguen aceptando en `--min-severity` y `--fail-on-severity`, pero están obsoletos:
-> se muestra un aviso y se eliminarán en una versión futura.
 | `--dry-run` | Flag | Desactivado | Valida credenciales sin auditar recursos |
-| `--verbose`, `-v` | Flag | Desactivado | Activa logging detallado |
+| `--verbose`, `-v` | Flag | Desactivado | Logging detallado y traza completa de los errores |
+
+Los valores antiguos en español (`Crítico`, `Alto`, `Medio`, `Bajo`, `Todos`) se
+siguen aceptando en `--min-severity` y `--fail-on-severity`, pero están obsoletos:
+se muestra un aviso y se eliminarán en una versión futura.
+
+`--fail-on-severity` evalúa todos los hallazgos, independientemente de
+`--min-severity`.
+
+### Variables de entorno
+
+| Variable | Uso |
+| :--- | :--- |
+| `AWS_DEFAULT_REGION` | Región para servicios globales y para listar regiones (por defecto `us-east-1`). |
+| `AZURE_SUBSCRIPTION_ID` | Suscripción de Azure a auditar. |
+| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_SECRET` | Credenciales de un service principal (opcionales, vía `DefaultAzureCredential`). |
+| `CSPM_PDF_FONT` | Ruta a una fuente TrueType (`.ttf`) para el PDF. |
 
 ### Códigos de salida
 
-- `0`: Ejecución correcta; no se superó un umbral crítico.
-- `1`: Se superó el umbral configurado con `--fail-on-severity`.
-- `2`: Error operativo o de credenciales.
+- `0`: Ejecución correcta; no se alcanzó el umbral de `--fail-on-severity`.
+- `1`: Se alcanzó el umbral configurado con `--fail-on-severity`.
+- `2`: Error de configuración o de credenciales (mensaje de una línea; usa
+  `--verbose` para ver la traza), o **todos** los checks fallaron. Si solo hubo
+  errores parciales, el código lo deciden los hallazgos.
+
+## 📄 Formato de los reportes
+
+Los ficheros se llaman `reporte_seguridad_<AAAAMMDD_HHMMSS>.<ext>` (hora UTC) y se
+generan siempre, también cuando no hay hallazgos.
+
+- **CSV:** una fila por hallazgo (`id`, `provider`, `service`, `resource`,
+  `severity`, `description`, `remediation`, `timestamp`). No incluye los errores.
+- **PDF:** hallazgos coloreados por severidad y, al final, la sección
+  *Errores durante el escaneo*.
+- **JSON:**
+
+  ```json
+  {
+    "metadata": {
+      "tool_version": "2.0.0",
+      "generated_at": "2026-12-02T10:00:00+00:00",
+      "providers": ["AWS"],
+      "regions": ["eu-west-1", "us-east-1"],
+      "azure_subscriptions": []
+    },
+    "findings": [
+      {
+        "id": "aws-open-ssh-eu-west-1-sg-0123456789abcdef0",
+        "provider": "AWS",
+        "service": "EC2",
+        "resource": "Security Group: web (sg-0123456789abcdef0) [eu-west-1]",
+        "severity": "CRITICAL",
+        "description": "El puerto 22 (SSH) está expuesto a todo Internet.",
+        "timestamp": "2026-12-02T10:00:00+00:00",
+        "remediation": "Restringe el puerto 22 a redes de administración conocidas o usa un bastión / Session Manager."
+      }
+    ],
+    "errors": [
+      {
+        "provider": "AWS",
+        "check": "public-s3",
+        "resource": "mi-bucket",
+        "message": "An error occurred (AccessDenied) when calling the GetBucketPolicyStatus operation: Access Denied"
+      }
+    ]
+  }
+  ```
+
+  > Desde la versión 2.0.0 el JSON es un objeto, no una lista. Ver el
+  > [CHANGELOG](CHANGELOG.md).
 
 ## 🧪 Ejecución de Pruebas Unitarias
 
 Las herramientas de desarrollo (pytest, pytest-cov, ruff, mypy y moto) están en
-`requirements-dev.txt`, que incluye también `requirements.txt`:
+`requirements-dev.txt`, que incluye también `requirements.txt`. Los tests no hacen
+llamadas reales a la nube (mocks, `botocore.stub.Stubber` y `moto`).
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -v
-```
-
-Para validar cobertura y calidad estática:
-
-```bash
 ruff check .
 mypy .
 pytest -v --cov=. --cov-report=term-missing --cov-fail-under=85
@@ -103,15 +194,26 @@ Construye la imagen desde la raíz del proyecto:
 docker build -t cspm-ligero-aws .
 ```
 
-Ejecuta la auditoría pasando argumentos de la CLI al contenedor:
+La imagen se ejecuta con un usuario sin privilegios (UID 10001) e incluye la fuente
+DejaVu para el PDF. Para conservar los reportes, monta un directorio del host en el
+que ese usuario pueda escribir, y pasa las credenciales por variables de entorno:
 
 ```bash
-docker run --rm cspm-ligero-aws --provider aws --format all --output-dir /app/reportes
+mkdir -p reportes && sudo chown 10001:10001 reportes
+
+docker run --rm \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
+  -e AWS_DEFAULT_REGION=eu-west-1 \
+  -v "$PWD/reportes:/reportes" \
+  cspm-ligero-aws --provider aws --format all --output-dir /reportes
 ```
 
-La imagen incluye la fuente DejaVu (`fonts-dejavu-core`) para el PDF. Fuera de
-Docker, si el sistema no tiene una fuente Unicode conocida, instala DejaVu o
-indica la ruta a un `.ttf` con `CSPM_PDF_FONT=/ruta/a/fuente.ttf`.
+Sin argumentos, el contenedor ejecuta `--provider aws --format all` y escribe los
+reportes en `/app`, dentro del propio contenedor.
+
+Fuera de Docker, si el sistema no tiene una fuente Unicode conocida para el PDF,
+instala DejaVu (`apt-get install fonts-dejavu-core`) o indica la ruta a un `.ttf`
+con `CSPM_PDF_FONT=/ruta/a/fuente.ttf`.
 
 ## ⚙️ GitHub Actions
 
