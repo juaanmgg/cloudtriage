@@ -57,7 +57,7 @@ def test_main_provider_flag_selects_requested_provider():
     ):
         assert main.main(["--provider", "azure"]) == 0
 
-    run_audits.assert_called_once_with("azure")
+    run_audits.assert_called_once_with("azure", None)
 
 
 def test_main_dispatches_only_csv_report(tmp_path):
@@ -301,3 +301,28 @@ def test_run_audits_aggregates_auditors():
     assert result.azure_subscriptions == ["sub"]
     assert (result.checks_run, result.checks_failed) == (3, 2)
     assert result.all_checks_failed is False
+
+
+# ---------------------------------------------------------------------------
+# --regions
+# ---------------------------------------------------------------------------
+
+
+def test_regions_flag_is_parsed_and_forwarded(tmp_path):
+    with (
+        patch("main.run_audits", return_value=outcome()) as run_audits,
+        patch("main.generate_reports", return_value=[]),
+    ):
+        args = ["--regions", "eu-west-1, us-east-1", "--output-dir", str(tmp_path)]
+        assert main.main(args) == 0
+
+    run_audits.assert_called_once_with("aws", ["eu-west-1", "us-east-1"])
+
+
+def test_invalid_regions_exit_two_without_calling_aws(caplog):
+    with patch("main.run_audits") as run_audits:
+        assert main.main(["--regions", "eu_west_1"]) == 2
+
+    run_audits.assert_not_called()
+    assert "eu_west_1" in caplog.text
+    assert "Traceback" not in caplog.text

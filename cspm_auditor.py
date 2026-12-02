@@ -2,8 +2,11 @@
 
 import logging
 import os
-from collections.abc import Iterator
+import re
+import threading
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,7 +20,12 @@ from botocore.exceptions import (
 )
 
 from core.base import BaseAuditor
-from core.exceptions import AuthenticationError, CSPMError, ResourceAccessError
+from core.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    CSPMError,
+    ResourceAccessError,
+)
 from core.models import CloudProvider, Finding, Severity
 
 LOGGER = logging.getLogger(__name__)
@@ -40,9 +48,79 @@ AWS_AUTH_ERROR_CODES = frozenset(
 )
 
 
+DEFAULT_REGION = "us-east-1"
+MAX_WORKERS = 10
+# Formato de un código de región de AWS: eu-west-1, us-gov-west-1, ap-southeast-4...
+REGION_PATTERN = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d+$")
+
+
+@dataclass(frozen=True)
+class SensitivePort:
+    """A port that must never be reachable from the whole Internet."""
+
+    port: int
+    check_id: str
+    label: str
+
+
+SENSITIVE_PORTS = (
+    SensitivePort(22, "open-ssh", "SSH"),
+    SensitivePort(3389, "open-rdp", "RDP"),
+)
+WORLD_IPV4 = "0.0.0.0/0"
+WORLD_IPV6 = "::/0"
+# Protocolos sin puertos: su FromPort/ToPort son tipo/código ICMP.
+PORTLESS_PROTOCOLS = frozenset({"icmp", "icmpv6", "1", "58"})
+
+
 def error_code(error: ClientError) -> str:
     """Return the AWS error code of a ClientError."""
     return str(error.response.get("Error", {}).get("Code", ""))
+
+
+def parse_regions(value: str | None) -> list[str] | None:
+    """Parse ``--regions eu-west-1,us-east-1``; ``None`` means every region.
+
+    Raises ConfigurationError for empty lists or malformed region codes.
+    """
+    if value is None:
+        return None
+    regions = list(dict.fromkeys(part.strip() for part in value.split(",")))
+    regions = [region for region in regions if region]
+    if not regions:
+        raise ConfigurationError("--regions no puede estar vacío.")
+    invalid = [region for region in regions if not REGION_PATTERN.match(region)]
+    if invalid:
+        raise ConfigurationError(
+            f"Regiones de AWS con formato inválido: {', '.join(invalid)}. "
+            "Ejemplo válido: --regions eu-west-1,us-east-1"
+        )
+    return regions
+
+
+def rule_exposes_port(rule: dict[str, Any], port: int) -> bool:
+    """True if an ingress rule opens ``port`` to 0.0.0.0/0 or ::/0."""
+    protocol = str(rule.get("IpProtocol", ""))
+    if protocol == "-1":
+        port_open = True
+    elif protocol in PORTLESS_PROTOCOLS:
+        port_open = False
+    else:
+        from_port = rule.get("FromPort")
+        to_port = rule.get("ToPort")
+        port_open = (
+            isinstance(from_port, int)
+            and isinstance(to_port, int)
+            and from_port <= port <= to_port
+        )
+    if not port_open:
+        return False
+    return any(
+        ip_range.get("CidrIp") == WORLD_IPV4 for ip_range in rule.get("IpRanges", [])
+    ) or any(
+        ip_range.get("CidrIpv6") == WORLD_IPV6
+        for ip_range in rule.get("Ipv6Ranges", [])
+    )
 
 
 class AWSSecurityAuditor(BaseAuditor):
@@ -53,31 +131,46 @@ class AWSSecurityAuditor(BaseAuditor):
     def __init__(
         self,
         session: Any | None = None,
-        iam_client: Any | None = None,
-        ec2_client: Any | None = None,
-        s3_client: Any | None = None,
+        regions: Sequence[str] | None = None,
     ) -> None:
-        super().__init__()
-        region_name = os.getenv("AWS_DEFAULT_REGION", "us-east-1")
-        self._session = session if session is not None else boto3
-        self.iam_client = iam_client or self._client("iam", region_name)
-        self.ec2_client = ec2_client or self._client("ec2", region_name)
-        self.s3_client = s3_client or self._client("s3", region_name)
+        """Create the auditor.
 
-    def _client(self, service_name: str, region_name: str) -> Any:
-        return self._session.client(
-            service_name,
-            region_name=region_name,
-            config=AWS_CLIENT_CONFIG,
-        )
+        ``session`` is a ``boto3.session.Session`` (the default session is used
+        when omitted). ``regions`` restricts the regional checks (EC2); when
+        omitted every region enabled in the account is audited.
+        """
+        super().__init__()
+        self.default_region = os.getenv("AWS_DEFAULT_REGION") or DEFAULT_REGION
+        self.requested_regions = list(regions) if regions else None
+        self.regions: list[str] = []
+        self._session = session if session is not None else boto3
+        self._clients: dict[tuple[str, str], Any] = {}
+        self._clients_lock = threading.Lock()
+        self.iam_client = self._client("iam")
+        self.ec2_client = self._client("ec2")
+        self.s3_client = self._client("s3")
+
+    def _client(self, service_name: str, region_name: str | None = None) -> Any:
+        """Return a cached client; creation is serialised (not thread-safe)."""
+        region = region_name or self.default_region
+        with self._clients_lock:
+            key = (service_name, region)
+            if key not in self._clients:
+                self._clients[key] = self._session.client(
+                    service_name,
+                    region_name=region,
+                    config=AWS_CLIENT_CONFIG,
+                )
+            return self._clients[key]
 
     def audit(self) -> Iterator[Finding]:
         """Yield findings from all AWS checks.
 
         A failing check is recorded in :attr:`errors` and the next one runs.
         """
+        self.regions = self.resolve_regions()
         yield from self.run_check("iam-mfa", self.check_iam_mfa)
-        yield from self.run_check("open-ssh", self.check_open_ssh)
+        yield from self.run_check("open-ports", self.check_open_ports)
         yield from self.run_check("public-s3", self.check_public_s3_buckets)
 
     def translate_error(self, error: Exception) -> CSPMError | None:
@@ -98,10 +191,7 @@ class AWSSecurityAuditor(BaseAuditor):
     def check_credentials(self) -> None:
         """Validate AWS credentials without auditing cloud resources."""
         try:
-            self._client(
-                "sts",
-                os.getenv("AWS_DEFAULT_REGION", "us-east-1"),
-            ).get_caller_identity()
+            self._client("sts").get_caller_identity()
         except NoCredentialsError as error:
             raise AuthenticationError(
                 "No se encontraron credenciales de AWS."
@@ -139,41 +229,103 @@ class AWSSecurityAuditor(BaseAuditor):
             "Habilita MFA para el usuario IAM.",
         )
 
+    def resolve_regions(self) -> list[str]:
+        """Return the regions to audit: enabled regions, optionally filtered.
+
+        ``describe_regions`` without ``AllRegions`` only returns regions that
+        are enabled for the account (opt-in regions included once enabled).
+        """
+        try:
+            response = self.ec2_client.describe_regions()
+        except (ClientError, BotoCoreError) as error:
+            fallback = self.requested_regions or [self.default_region]
+            self.handle_resource_error(
+                "open-ports",
+                "describe_regions",
+                error,
+            )
+            LOGGER.warning(
+                "No se pudieron listar las regiones; se auditan: %s",
+                ", ".join(fallback),
+            )
+            return fallback
+        enabled = sorted(region["RegionName"] for region in response["Regions"])
+        if self.requested_regions is None:
+            return enabled
+        not_enabled = [
+            region for region in self.requested_regions if region not in enabled
+        ]
+        if not_enabled:
+            raise ConfigurationError(
+                "Regiones inexistentes o no habilitadas en la cuenta: "
+                f"{', '.join(not_enabled)}. Habilitadas: {', '.join(enabled)}."
+            )
+        return list(self.requested_regions)
+
+    def check_open_ports(self) -> Iterator[Finding]:
+        """Yield security groups exposing SSH or RDP to the Internet.
+
+        Regions are audited in parallel. A region that fails (for example
+        ``UnauthorizedOperation`` or ``AuthFailure``) is recorded as a partial
+        error and the remaining regions are still audited.
+        """
+        if not self.regions:
+            self.regions = self.resolve_regions()
+        regions = self.regions
+        LOGGER.info(
+            "Auditando Security Groups (puertos %s) en %d regiones...",
+            ", ".join(str(spec.port) for spec in SENSITIVE_PORTS),
+            len(regions),
+        )
+        # Los clientes se crean en este hilo; usarlos desde varios es seguro.
+        clients = {region: self._client("ec2", region) for region in regions}
+        failed_regions = 0
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            futures = [
+                (region, executor.submit(self._audit_region_ports, region, client))
+                for region, client in clients.items()
+            ]
+            for region, future in futures:
+                try:
+                    yield from future.result()
+                except (ClientError, BotoCoreError) as error:
+                    failed_regions += 1
+                    self.handle_resource_error("open-ports", region, error)
+        if regions and failed_regions == len(regions):
+            raise ResourceAccessError("No se pudo auditar ninguna región de EC2.")
+
     def check_open_ssh(self) -> Iterator[Finding]:
-        """Yield security groups exposing SSH to the internet."""
-        LOGGER.info("Auditando Grupos de Seguridad (Puerto 22)...")
-        paginator = self.ec2_client.get_paginator("describe_security_groups")
+        """Backward-compatible alias of :meth:`check_open_ports`."""
+        return self.check_open_ports()
+
+    def _audit_region_ports(self, region: str, ec2_client: Any) -> list[Finding]:
+        findings: list[Finding] = []
+        paginator = ec2_client.get_paginator("describe_security_groups")
         for page in paginator.paginate():
             for security_group in page["SecurityGroups"]:
-                for rule in security_group["IpPermissions"]:
-                    from_port = rule.get("FromPort")
-                    to_port = rule.get("ToPort")
-                    port_22_open = rule.get("IpProtocol") == "-1" or (
-                        isinstance(from_port, int)
-                        and isinstance(to_port, int)
-                        and from_port <= 22 <= to_port
-                    )
-                    if not port_22_open:
-                        continue
-                    exposed_to_ipv4 = any(
-                        ip_range.get("CidrIp") == "0.0.0.0/0"
-                        for ip_range in rule.get("IpRanges", [])
-                    )
-                    exposed_to_ipv6 = any(
-                        ip_range.get("CidrIpv6") == "::/0"
-                        for ip_range in rule.get("Ipv6Ranges", [])
-                    )
-                    if exposed_to_ipv4 or exposed_to_ipv6:
-                        group_id = security_group["GroupId"]
-                        yield self._finding(
-                            "open-ssh",
-                            group_id,
-                            Severity.CRITICAL,
-                            "EC2",
-                            f"Security Group: {security_group['GroupName']} ({group_id})",
-                            "El puerto 22 (SSH) está expuesto a todo Internet.",
-                            "Restringe el puerto 22 a redes de administración conocidas.",
-                        )
+                findings.extend(self._security_group_findings(region, security_group))
+        return findings
+
+    def _security_group_findings(
+        self, region: str, security_group: dict[str, Any]
+    ) -> Iterator[Finding]:
+        rules = security_group.get("IpPermissions", [])
+        group_id = security_group["GroupId"]
+        group_name = security_group.get("GroupName", group_id)
+        for spec in SENSITIVE_PORTS:
+            # Un único hallazgo por grupo y puerto aunque varias reglas lo abran.
+            if any(rule_exposes_port(rule, spec.port) for rule in rules):
+                yield self._finding(
+                    spec.check_id,
+                    f"{region}-{group_id}",
+                    Severity.CRITICAL,
+                    "EC2",
+                    f"Security Group: {group_name} ({group_id}) [{region}]",
+                    f"El puerto {spec.port} ({spec.label}) está expuesto a "
+                    "todo Internet.",
+                    f"Restringe el puerto {spec.port} a redes de administración "
+                    "conocidas o usa un bastión / Session Manager.",
+                )
 
     def check_public_s3_buckets(self) -> Iterator[Finding]:
         """Yield bucket findings using concurrent public-access checks."""

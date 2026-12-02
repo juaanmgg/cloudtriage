@@ -26,9 +26,15 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   ```
 
   Migración: quien leía `payload[i]` debe leer `payload["findings"][i]`.
+- **Ids de hallazgos de EC2.** Incluyen la región para evitar colisiones:
+  `aws-open-ssh-{region}-{sg-id}` (antes `aws-open-ssh-{sg-id}`), y el campo
+  `resource` termina en `[{region}]`.
 
 ### Añadido
 
+- EC2 multi-región: se auditan todas las regiones habilitadas en la cuenta
+  (`ec2:DescribeRegions`), en paralelo. Nuevo flag `--regions` para limitarlas.
+- Nuevo check `open-rdp` (CRITICAL): puerto 3389 abierto a `0.0.0.0/0` o `::/0`.
 - Errores parciales (`ScanError`): un fallo en un recurso, región o check se
   registra como WARNING, aparece en el JSON (`errors`) y en una sección final
   del PDF, y la auditoría continúa. Las credenciales inválidas siguen abortando.
@@ -39,6 +45,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Cambiado
 
+- Un Security Group genera un único hallazgo por puerto aunque varias reglas
+  lo abran (antes, uno por regla y con ids duplicados).
 - Los reportes se generan siempre, también cuando no hay hallazgos, para dejar
   constancia del escaneo y de sus errores.
 - El timestamp del nombre de los reportes pasa a ser UTC (antes, hora local).

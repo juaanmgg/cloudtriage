@@ -22,7 +22,7 @@ from core.models import (
     ScanReport,
     Severity,
 )
-from cspm_auditor import AWSSecurityAuditor
+from cspm_auditor import AWSSecurityAuditor, parse_regions
 from reporters import CSVReporter, JSONReporter, PDFReporter
 from reporters.base import BaseReporter
 
@@ -65,6 +65,15 @@ def build_parser() -> argparse.ArgumentParser:
         choices=tuple(SEVERITY_LEVELS),
         default="Todos",
         help="Severidad mínima incluida (por defecto: Todos).",
+    )
+    parser.add_argument(
+        "--regions",
+        default=None,
+        metavar="REGION[,REGION...]",
+        help=(
+            "Regiones de AWS a auditar en los checks regionales (EC2), separadas "
+            "por comas. Por defecto: todas las regiones habilitadas en la cuenta."
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -110,11 +119,13 @@ class AuditOutcome:
         return self.checks_run > 0 and self.checks_failed >= self.checks_run
 
 
-def build_auditors(provider: str) -> list[BaseAuditor]:
+def build_auditors(
+    provider: str, regions: Sequence[str] | None = None
+) -> list[BaseAuditor]:
     """Instancia los auditores del proveedor seleccionado."""
     auditors: list[BaseAuditor] = []
     if provider in ("aws", "all"):
-        auditors.append(AWSSecurityAuditor())
+        auditors.append(AWSSecurityAuditor(regions=regions))
     if provider in ("azure", "all"):
         storage_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
         if not storage_account_url:
@@ -125,10 +136,10 @@ def build_auditors(provider: str) -> list[BaseAuditor]:
     return auditors
 
 
-def run_audits(provider: str) -> AuditOutcome:
+def run_audits(provider: str, regions: Sequence[str] | None = None) -> AuditOutcome:
     """Ejecuta las auditorías seleccionadas y agrega hallazgos y errores."""
     outcome = AuditOutcome()
-    for auditor in build_auditors(provider):
+    for auditor in build_auditors(provider, regions):
         outcome.findings.extend(auditor.audit())
         outcome.errors.extend(auditor.errors)
         outcome.providers.append(auditor.provider)
@@ -231,7 +242,10 @@ def _run(args: argparse.Namespace) -> int:
         validate_credentials(args.provider)
         print("Credenciales válidas")
         return 0
-    outcome = run_audits(args.provider)
+    regions = parse_regions(args.regions)
+    if regions and args.provider == "azure":
+        LOGGER.warning("--regions solo aplica a AWS; se ignora con --provider azure.")
+    outcome = run_audits(args.provider, regions)
 
     should_fail = bool(
         args.fail_on_severity

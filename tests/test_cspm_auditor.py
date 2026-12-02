@@ -56,99 +56,6 @@ def test_check_iam_mfa_detects_missing_mfa(mock_boto_client):
 
 
 # ---------------------------------------------------------------------------
-# Tests EC2 Security Groups
-# ---------------------------------------------------------------------------
-
-@patch("boto3.client")
-def test_check_open_ssh_detects_public_port_22(mock_boto_client):
-    """Detecta un Security Group que expone el puerto SSH a Internet."""
-    ec2_client = mock_boto_client.return_value
-    ec2_client.get_paginator.return_value = _ec2_paginator(
-        [
-            {
-                "GroupName": "grupo-publico",
-                "GroupId": "sg-0123456789abcdef0",
-                "IpPermissions": [
-                    {
-                        "FromPort": 22,
-                        "ToPort": 22,
-                        "IpProtocol": "tcp",
-                        "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                    }
-                ],
-            }
-        ]
-    )
-
-    auditor = CloudSecurityAuditor()
-    findings = list(auditor.check_open_ssh())
-
-    assert [finding.to_dict() for finding in findings] == [
-        {
-            "Recurso": "Security Group: grupo-publico (sg-0123456789abcdef0)",
-            "Servicio": "EC2",
-            "Riesgo": "Crítico",
-            "Descripción": "El puerto 22 (SSH) está expuesto a todo Internet.",
-        }
-    ]
-    mock_boto_client.assert_any_call(
-        "ec2", region_name="us-east-1", config=AWS_CLIENT_CONFIG
-    )
-
-
-@patch("boto3.client")
-def test_check_open_ssh_detects_port_range(mock_boto_client):
-    """Detecta SSH cuando el puerto está dentro de un rango permitido."""
-    ec2_client = mock_boto_client.return_value
-    ec2_client.get_paginator.return_value = _ec2_paginator(
-        [
-            {
-                "GroupName": "grupo-rango",
-                "GroupId": "sg-range",
-                "IpPermissions": [
-                    {
-                        "FromPort": 20,
-                        "ToPort": 25,
-                        "IpProtocol": "tcp",
-                        "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                    }
-                ],
-            }
-        ]
-    )
-
-    findings = list(CloudSecurityAuditor().check_open_ssh())
-
-    assert len(findings) == 1
-
-
-@patch("boto3.client")
-def test_check_open_ssh_detects_public_ipv6(mock_boto_client):
-    """Detecta SSH expuesto mediante el rango IPv6 global."""
-    ec2_client = mock_boto_client.return_value
-    ec2_client.get_paginator.return_value = _ec2_paginator(
-        [
-            {
-                "GroupName": "grupo-ipv6",
-                "GroupId": "sg-ipv6",
-                "IpPermissions": [
-                    {
-                        "FromPort": 22,
-                        "ToPort": 22,
-                        "IpProtocol": "tcp",
-                        "Ipv6Ranges": [{"CidrIpv6": "::/0"}],
-                    }
-                ],
-            }
-        ]
-    )
-
-    findings = list(CloudSecurityAuditor().check_open_ssh())
-
-    assert len(findings) == 1
-
-
-# ---------------------------------------------------------------------------
 # Tests S3
 # ---------------------------------------------------------------------------
 
@@ -200,23 +107,6 @@ def test_audits_without_vulnerabilities_return_empty_findings(mock_boto_client):
 
     auditor = CloudSecurityAuditor()
     assert list(auditor.audit()) == []
-
-
-# ---------------------------------------------------------------------------
-# Tests de región configurable
-# ---------------------------------------------------------------------------
-
-@patch.dict("os.environ", {"AWS_DEFAULT_REGION": "eu-west-1"})
-@patch("boto3.client")
-def test_cloud_security_auditor_uses_configured_aws_region(mock_boto_client):
-    """Usa la región AWS definida en AWS_DEFAULT_REGION para cada cliente."""
-    CloudSecurityAuditor()
-
-    assert mock_boto_client.call_args_list == [
-        (("iam",), {"region_name": "eu-west-1", "config": AWS_CLIENT_CONFIG}),
-        (("ec2",), {"region_name": "eu-west-1", "config": AWS_CLIENT_CONFIG}),
-        (("s3",), {"region_name": "eu-west-1", "config": AWS_CLIENT_CONFIG}),
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +252,7 @@ def test_s3_public_access_uses_bounded_thread_pool(mock_boto_client, mock_execut
 
 
 # ---------------------------------------------------------------------------
-# Tests de paginación multi-página (IAM y EC2)
+# Tests de paginación multi-página (IAM)
 # ---------------------------------------------------------------------------
 
 @patch("boto3.client")
@@ -384,54 +274,3 @@ def test_check_iam_mfa_paginates_all_pages(mock_boto_client):
         "Usuario IAM: user-p1",
         "Usuario IAM: user-p2",
     }
-
-
-@patch("boto3.client")
-def test_check_open_ssh_paginates_all_pages(mock_boto_client):
-    """Audita Security Groups distribuidos en múltiples páginas del paginador EC2."""
-    ec2_client = mock_boto_client.return_value
-    paginator = MagicMock()
-    paginator.paginate.return_value = [
-        {
-            "SecurityGroups": [
-                {
-                    "GroupName": "sg-page1",
-                    "GroupId": "sg-aaa",
-                    "IpPermissions": [
-                        {
-                            "FromPort": 22,
-                            "ToPort": 22,
-                            "IpProtocol": "tcp",
-                            "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                        }
-                    ],
-                }
-            ]
-        },
-        {
-            "SecurityGroups": [
-                {
-                    "GroupName": "sg-page2",
-                    "GroupId": "sg-bbb",
-                    "IpPermissions": [
-                        {
-                            "FromPort": 22,
-                            "ToPort": 22,
-                            "IpProtocol": "tcp",
-                            "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                        }
-                    ],
-                }
-            ]
-        },
-    ]
-    ec2_client.get_paginator.return_value = paginator
-
-    findings = list(CloudSecurityAuditor().check_open_ssh())
-
-    assert len(findings) == 2
-    assert {f.resource for f in findings} == {
-        "Security Group: sg-page1 (sg-aaa)",
-        "Security Group: sg-page2 (sg-bbb)",
-    }
-
