@@ -1,15 +1,25 @@
-"""Azure Blob Storage security posture auditor."""
+"""Azure Storage security posture auditor (Azure Resource Manager plane).
+
+Only management-plane read operations are used, so the built-in ``Reader``
+role on each subscription is enough:
+
+* ``Microsoft.Resources/subscriptions/read`` (only when no subscription is given)
+* ``Microsoft.Storage/storageAccounts/read``
+* ``Microsoft.Storage/storageAccounts/blobServices/containers/read``
+"""
 
 import logging
-from collections.abc import Iterator
+import re
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any
-from urllib.parse import urlsplit
 
 from azure.core.exceptions import AzureError, ClientAuthenticationError
 from azure.identity import DefaultAzureCredential
-from azure.storage.blob import BlobServiceClient
+from azure.mgmt.resource.subscriptions import SubscriptionClient
+from azure.mgmt.storage import StorageManagementClient
 
 from core.base import BaseAuditor
 from core.exceptions import (
@@ -22,152 +32,235 @@ from core.models import CloudProvider, Finding, Severity
 
 LOGGER = logging.getLogger(__name__)
 
+CHECK_STORAGE = "storage-public-access"
+MANAGEMENT_SCOPE = "https://management.azure.com/.default"
+MAX_WORKERS = 10
+PUBLIC_CONTAINER_ACCESS = frozenset({"blob", "container"})
+INACTIVE_SUBSCRIPTION_STATES = frozenset({"disabled", "deleted"})
+SUBSCRIPTION_ID_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+)
+RESOURCE_GROUP_PATTERN = re.compile(r"/resourceGroups/([^/]+)", re.IGNORECASE)
+
+StorageClientFactory = Callable[[Any, str], Any]
+
+
+def parse_subscription_id(value: str) -> str:
+    """Validate an Azure subscription id (a GUID)."""
+    subscription_id = value.strip()
+    if not SUBSCRIPTION_ID_PATTERN.match(subscription_id):
+        raise ConfigurationError(
+            f"Id de suscripción de Azure inválido: {value!r}. "
+            "Debe ser un GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)."
+        )
+    return subscription_id
+
+
+def resource_group_from_id(resource_id: str) -> str:
+    """Extract the resource group from an ARM resource id."""
+    match = RESOURCE_GROUP_PATTERN.search(resource_id or "")
+    if match is None:
+        raise ResourceAccessError(
+            f"No se pudo obtener el resource group del id {resource_id!r}."
+        )
+    return match.group(1)
+
+
+def model_property(model: Any, name: str) -> Any:
+    """Read an ARM model property, nested under ``properties`` or flattened."""
+    properties = getattr(model, "properties", None)
+    if properties is not None and getattr(properties, name, None) is not None:
+        return getattr(properties, name)
+    return getattr(model, name, None)
+
+
+def enum_text(value: Any) -> str | None:
+    """Return the string value of an SDK enum (or plain string)."""
+    if value is None:
+        return None
+    if isinstance(value, Enum):
+        return str(value.value)
+    return str(value)
+
+
+def short_message(error: Exception) -> str:
+    """First line of an Azure error (HttpResponseError messages are long)."""
+    message = getattr(error, "message", None) or str(error)
+    return str(message).strip().splitlines()[0] if str(message).strip() else repr(error)
+
+
+def default_storage_client(credential: Any, subscription_id: str) -> Any:
+    """Create the Storage management client for a subscription."""
+    return StorageManagementClient(credential, subscription_id)
+
 
 class AzureSecurityAuditor(BaseAuditor):
-    """Audit public access settings in an Azure Blob Storage account."""
+    """Audit anonymous public access of Azure Storage accounts and containers."""
 
     provider = CloudProvider.AZURE
 
     def __init__(
         self,
-        storage_account_url: str,
+        subscription_ids: Sequence[str] | None = None,
         credential: Any | None = None,
-        blob_service_client: Any | None = None,
+        storage_client_factory: StorageClientFactory | None = None,
+        subscription_client: Any | None = None,
     ) -> None:
+        """Create the auditor.
+
+        ``subscription_ids`` limits the audit; when omitted every enabled
+        subscription visible to the credential is audited.
+        """
         super().__init__()
-        if not self._is_valid_storage_url(storage_account_url):
-            raise ConfigurationError(
-                "storage_account_url debe ser una URL HTTPS válida."
-            )
-        self.storage_account_url = storage_account_url
-        self.credential = credential
-        if blob_service_client is None:
-            try:
-                self.credential = (
-                    credential if credential is not None else DefaultAzureCredential()
-                )
-                self.blob_service_client = BlobServiceClient(
-                    account_url=storage_account_url,
-                    credential=self.credential,
-                    connection_timeout=5,
-                    read_timeout=10,
-                )
-            except ClientAuthenticationError as error:
-                raise AuthenticationError(
-                    f"No se pudieron validar las credenciales de Azure: {error}"
-                ) from error
-        else:
-            self.blob_service_client = blob_service_client
+        self.credential = (
+            credential if credential is not None else DefaultAzureCredential()
+        )
+        self.requested_subscriptions = (
+            [parse_subscription_id(value) for value in subscription_ids]
+            if subscription_ids
+            else None
+        )
+        self.subscription_ids: list[str] = []
+        self._storage_client_factory = storage_client_factory or default_storage_client
+        self._subscription_client = subscription_client
 
     def audit(self) -> Iterator[Finding]:
-        """Yield findings for public account and container access."""
-        yield from self.run_check(
-            "public-storage", self.check_public_storage_accounts
-        )
+        """Yield findings for public storage accounts and containers."""
+        yield from self.run_check(CHECK_STORAGE, self.check_storage_public_access)
 
     def translate_error(self, error: Exception) -> CSPMError | None:
         """Map Azure SDK exceptions to domain exceptions."""
         if isinstance(error, ClientAuthenticationError):
             return AuthenticationError(
-                f"No se pudieron validar las credenciales de Azure: {error}"
+                f"No se pudieron validar las credenciales de Azure: "
+                f"{short_message(error)}"
             )
         if isinstance(error, AzureError):
-            return ResourceAccessError(f"Error leyendo Azure Blob Storage: {error}")
+            return ResourceAccessError(short_message(error))
         return None
 
     def check_credentials(self) -> None:
-        """Validate Azure credentials without enumerating containers."""
+        """Validate the credential by requesting an ARM access token."""
         try:
-            self.blob_service_client.get_service_properties()
+            self.credential.get_token(MANAGEMENT_SCOPE)
         except ClientAuthenticationError as error:
             raise AuthenticationError(
-                f"No se pudieron validar las credenciales de Azure: {error}"
+                f"No se pudieron validar las credenciales de Azure: "
+                f"{short_message(error)}"
             ) from error
         except AzureError as error:
             raise ResourceAccessError(
-                f"No se pudo validar el cliente de Azure: {error}"
+                f"No se pudo obtener un token de Azure: {short_message(error)}"
             ) from error
 
-    def check_public_storage_accounts(self) -> Iterator[Finding]:
-        """Yield account and container public-access findings."""
-        service_properties = self.blob_service_client.get_service_properties()
-        if self._get_property(service_properties, "allow_blob_public_access") is True:
-            yield self._finding(
-                "account-public",
-                Severity.CRITICAL,
-                self.storage_account_url,
-                "La cuenta de almacenamiento permite acceso público anónimo a blobs.",
-                "Deshabilita el acceso público anónimo en la cuenta de almacenamiento.",
+    def resolve_subscriptions(self) -> list[str]:
+        """Return the requested subscriptions or every enabled one."""
+        if self.requested_subscriptions:
+            return list(self.requested_subscriptions)
+        client = self._subscription_client or SubscriptionClient(self.credential)
+        subscriptions = [
+            str(subscription.subscription_id)
+            for subscription in client.subscriptions.list()
+            if (enum_text(subscription.state) or "").lower()
+            not in INACTIVE_SUBSCRIPTION_STATES
+        ]
+        if not subscriptions:
+            raise ConfigurationError(
+                "La identidad de Azure no tiene acceso a ninguna suscripción activa. "
+                "Define AZURE_SUBSCRIPTION_ID o --azure-subscription y asigna el rol "
+                "Reader en la suscripción."
             )
+        LOGGER.info("Suscripciones de Azure a auditar: %s", ", ".join(subscriptions))
+        return subscriptions
 
-        containers = self.blob_service_client.list_containers()
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            findings = executor.map(self._check_container, containers)
-            for finding in findings:
-                if finding is not None:
-                    yield finding
+    def check_storage_public_access(self) -> Iterator[Finding]:
+        """Yield public storage accounts (CRITICAL) and containers (HIGH)."""
+        self.subscription_ids = self.resolve_subscriptions()
+        failed = 0
+        for subscription_id in self.subscription_ids:
+            LOGGER.info("Auditando Storage Accounts de %s...", subscription_id)
+            try:
+                yield from self._audit_subscription(subscription_id)
+            except (AzureError, ResourceAccessError) as error:
+                failed += 1
+                self.handle_resource_error(
+                    CHECK_STORAGE, f"subscription/{subscription_id}", error
+                )
+        if failed == len(self.subscription_ids):
+            raise ResourceAccessError("No se pudo auditar ninguna suscripción.")
 
-    def _check_container(self, container: Any) -> Finding | None:
-        container_name = self._get_property(container, "name")
-        container_properties = self.blob_service_client.get_container_client(
-            container_name
-        ).get_container_properties()
-        public_access = self._get_property(container_properties, "public_access")
-        if public_access not in {"blob", "container"}:
-            return None
-        resource = f"{self.storage_account_url}/{container_name}"
-        return self._finding(
-            f"container-{public_access}-{container_name}",
-            Severity.HIGH,
-            resource,
-            f"El contenedor permite acceso público anónimo ({public_access}).",
-            "Deshabilita el acceso público del contenedor.",
+    def _audit_subscription(self, subscription_id: str) -> Iterator[Finding]:
+        client = self._storage_client_factory(self.credential, subscription_id)
+        accounts = list(client.storage_accounts.list())
+        for account in accounts:
+            if model_property(account, "allow_blob_public_access") is True:
+                yield self._account_finding(subscription_id, account.name)
+        # Los clientes del SDK de Azure son thread-safe.
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            for findings in executor.map(
+                lambda account: self._container_findings(
+                    client, subscription_id, account
+                ),
+                accounts,
+            ):
+                yield from findings
+
+    def _container_findings(
+        self, client: Any, subscription_id: str, account: Any
+    ) -> list[Finding]:
+        account_name = str(account.name)
+        try:
+            resource_group = resource_group_from_id(str(account.id))
+            containers = list(client.blob_containers.list(resource_group, account_name))
+        except (AzureError, ResourceAccessError) as error:
+            self.handle_resource_error(
+                CHECK_STORAGE, f"{subscription_id}/{account_name}", error
+            )
+            return []
+        findings = []
+        for container in containers:
+            access = enum_text(model_property(container, "public_access"))
+            if access is not None and access.lower() in PUBLIC_CONTAINER_ACCESS:
+                findings.append(
+                    self._container_finding(
+                        subscription_id, account_name, str(container.name), access
+                    )
+                )
+        return findings
+
+    @staticmethod
+    def _account_finding(subscription_id: str, account_name: str) -> Finding:
+        return Finding(
+            id=f"azure-account-public-{subscription_id}-{account_name}",
+            provider=CloudProvider.AZURE,
+            service="Azure Storage",
+            resource=f"Storage Account: {account_name} (suscripción {subscription_id})",
+            severity=Severity.CRITICAL,
+            description=(
+                "La cuenta de almacenamiento permite acceso público anónimo a blobs "
+                "(allowBlobPublicAccess = true)."
+            ),
+            timestamp=datetime.now(timezone.utc),
+            remediation=(
+                "Deshabilita 'Allow Blob anonymous access' en la cuenta de "
+                "almacenamiento (allowBlobPublicAccess = false)."
+            ),
         )
 
-    def run(self) -> Iterator[Finding]:
-        """Backward-compatible alias for :meth:`audit`."""
-        return self.audit()
-
     @staticmethod
-    def _get_property(resource: Any, name: str) -> Any:
-        """Read a property from either an Azure model or a dictionary."""
-        if isinstance(resource, dict):
-            return resource.get(name)
-        return getattr(resource, name, None)
-
-    @staticmethod
-    def _is_valid_storage_url(storage_account_url: str) -> bool:
-        """Validate an HTTPS URL with a hostname and no embedded credentials."""
-        if not isinstance(storage_account_url, str):
-            return False
-        try:
-            parsed = urlsplit(storage_account_url)
-            return (
-                parsed.scheme == "https"
-                and parsed.hostname is not None
-                and parsed.username is None
-                and parsed.password is None
-                and parsed.query == ""
-                and parsed.fragment == ""
-            )
-        except ValueError:
-            return False
-
-    def _finding(
-        self,
-        finding_id: str,
-        severity: Severity,
-        resource: str,
-        description: str,
-        remediation: str,
+    def _container_finding(
+        subscription_id: str, account_name: str, container_name: str, access: str
     ) -> Finding:
         return Finding(
-            id=f"azure-{finding_id}",
+            id=f"azure-container-public-{account_name}-{container_name}",
             provider=CloudProvider.AZURE,
-            service="Azure Blob",
-            resource=resource,
-            severity=severity,
-            description=description,
+            service="Azure Storage",
+            resource=(
+                f"Contenedor: {account_name}/{container_name} "
+                f"(suscripción {subscription_id})"
+            ),
+            severity=Severity.HIGH,
+            description=f"El contenedor permite acceso público anónimo ({access}).",
             timestamp=datetime.now(timezone.utc),
-            remediation=remediation,
+            remediation="Cambia el nivel de acceso público del contenedor a 'Private'.",
         )

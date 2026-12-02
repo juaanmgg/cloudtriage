@@ -57,7 +57,7 @@ def test_main_provider_flag_selects_requested_provider():
     ):
         assert main.main(["--provider", "azure"]) == 0
 
-    run_audits.assert_called_once_with("azure", None)
+    run_audits.assert_called_once_with("azure", None, None)
 
 
 def test_main_dispatches_only_csv_report(tmp_path):
@@ -112,7 +112,7 @@ def test_dry_run_validates_credentials_without_auditing():
     ):
         assert main.main(["--dry-run", "--verbose"]) == 0
 
-    validate_credentials.assert_called_once_with("aws")
+    validate_credentials.assert_called_once_with("aws", None)
     run_audits.assert_not_called()
 
 
@@ -199,10 +199,64 @@ def test_no_findings_exits_zero(tmp_path):
     ]
 
 
-def test_azure_without_storage_url_exits_two(monkeypatch, caplog):
-    monkeypatch.delenv("AZURE_STORAGE_ACCOUNT_URL", raising=False)
-    assert main.main(["--provider", "azure"]) == 2
-    assert "AZURE_STORAGE_ACCOUNT_URL" in caplog.text
+SUBSCRIPTION = "00000000-0000-0000-0000-00000000000a"
+
+
+def test_azure_subscription_flag_takes_precedence_over_env(monkeypatch):
+    monkeypatch.setenv("AZURE_SUBSCRIPTION_ID", "11111111-1111-1111-1111-111111111111")
+
+    assert main.azure_subscriptions(SUBSCRIPTION) == [SUBSCRIPTION]
+
+
+def test_azure_subscription_from_env(monkeypatch):
+    monkeypatch.setenv("AZURE_SUBSCRIPTION_ID", SUBSCRIPTION)
+
+    assert main.azure_subscriptions(None) == [SUBSCRIPTION]
+
+
+def test_azure_without_subscription_lists_all(monkeypatch):
+    monkeypatch.delenv("AZURE_SUBSCRIPTION_ID", raising=False)
+
+    assert main.azure_subscriptions(None) is None
+
+
+def test_build_auditors_passes_azure_subscription(monkeypatch):
+    monkeypatch.delenv("AZURE_SUBSCRIPTION_ID", raising=False)
+    with patch("main.AzureSecurityAuditor") as azure_auditor:
+        auditors = main.build_auditors("azure", None, SUBSCRIPTION)
+
+    azure_auditor.assert_called_once_with(subscription_ids=[SUBSCRIPTION])
+    assert auditors == [azure_auditor.return_value]
+
+
+def test_invalid_azure_subscription_exits_two(monkeypatch, caplog):
+    monkeypatch.delenv("AZURE_SUBSCRIPTION_ID", raising=False)
+    with patch("azure_auditor.DefaultAzureCredential"):
+        assert main.main(["--provider", "azure", "--azure-subscription", "x"]) == 2
+
+    assert "Id de suscripción de Azure inválido" in caplog.text
+    assert "Traceback" not in caplog.text
+
+
+def test_dry_run_forwards_azure_subscription():
+    with patch("main.validate_credentials") as validate_credentials:
+        args = ["--dry-run", "--provider", "azure", "--azure-subscription", "s"]
+        assert main.main(args) == 0
+
+    validate_credentials.assert_called_once_with("azure", "s")
+
+
+def test_validate_credentials_checks_each_provider(monkeypatch):
+    monkeypatch.setenv("AZURE_SUBSCRIPTION_ID", SUBSCRIPTION)
+    with (
+        patch("main.AWSSecurityAuditor") as aws_auditor,
+        patch("main.AzureSecurityAuditor") as azure_auditor,
+    ):
+        main.validate_credentials("all")
+
+    aws_auditor.return_value.check_credentials.assert_called_once_with()
+    azure_auditor.assert_called_once_with(subscription_ids=[SUBSCRIPTION])
+    azure_auditor.return_value.check_credentials.assert_called_once_with()
 
 
 # ---------------------------------------------------------------------------
@@ -316,7 +370,7 @@ def test_regions_flag_is_parsed_and_forwarded(tmp_path):
         args = ["--regions", "eu-west-1, us-east-1", "--output-dir", str(tmp_path)]
         assert main.main(args) == 0
 
-    run_audits.assert_called_once_with("aws", ["eu-west-1", "us-east-1"])
+    run_audits.assert_called_once_with("aws", ["eu-west-1", "us-east-1"], None)
 
 
 def test_invalid_regions_exit_two_without_calling_aws(caplog):

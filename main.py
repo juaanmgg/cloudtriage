@@ -12,7 +12,7 @@ from pathlib import Path
 from azure_auditor import AzureSecurityAuditor
 from core import __version__
 from core.base import BaseAuditor
-from core.exceptions import ConfigurationError, CSPMError
+from core.exceptions import CSPMError
 from core.logger import setup_logging
 from core.models import (
     CloudProvider,
@@ -76,6 +76,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--azure-subscription",
+        default=None,
+        metavar="SUBSCRIPTION_ID",
+        help=(
+            "Suscripción de Azure a auditar. Por defecto: AZURE_SUBSCRIPTION_ID o, "
+            "si no está definida, todas las suscripciones accesibles."
+        ),
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
         default=Path("."),
@@ -119,27 +128,42 @@ class AuditOutcome:
         return self.checks_run > 0 and self.checks_failed >= self.checks_run
 
 
+def azure_subscriptions(flag_value: str | None) -> list[str] | None:
+    """Suscripción de --azure-subscription, o de AZURE_SUBSCRIPTION_ID.
+
+    ``None`` indica que se auditan todas las suscripciones accesibles.
+    """
+    value = flag_value or os.getenv("AZURE_SUBSCRIPTION_ID")
+    return [value] if value else None
+
+
+def build_azure_auditor(subscription: str | None) -> AzureSecurityAuditor:
+    """Instancia el auditor de Azure con la suscripción configurada."""
+    return AzureSecurityAuditor(subscription_ids=azure_subscriptions(subscription))
+
+
 def build_auditors(
-    provider: str, regions: Sequence[str] | None = None
+    provider: str,
+    regions: Sequence[str] | None = None,
+    azure_subscription: str | None = None,
 ) -> list[BaseAuditor]:
     """Instancia los auditores del proveedor seleccionado."""
     auditors: list[BaseAuditor] = []
     if provider in ("aws", "all"):
         auditors.append(AWSSecurityAuditor(regions=regions))
     if provider in ("azure", "all"):
-        storage_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
-        if not storage_account_url:
-            raise ConfigurationError(
-                "AZURE_STORAGE_ACCOUNT_URL es obligatorio para auditar Azure."
-            )
-        auditors.append(AzureSecurityAuditor(storage_account_url))
+        auditors.append(build_azure_auditor(azure_subscription))
     return auditors
 
 
-def run_audits(provider: str, regions: Sequence[str] | None = None) -> AuditOutcome:
+def run_audits(
+    provider: str,
+    regions: Sequence[str] | None = None,
+    azure_subscription: str | None = None,
+) -> AuditOutcome:
     """Ejecuta las auditorías seleccionadas y agrega hallazgos y errores."""
     outcome = AuditOutcome()
-    for auditor in build_auditors(provider, regions):
+    for auditor in build_auditors(provider, regions, azure_subscription):
         outcome.findings.extend(auditor.audit())
         outcome.errors.extend(auditor.errors)
         outcome.providers.append(auditor.provider)
@@ -153,17 +177,12 @@ def run_audits(provider: str, regions: Sequence[str] | None = None) -> AuditOutc
     return outcome
 
 
-def validate_credentials(provider: str) -> None:
+def validate_credentials(provider: str, azure_subscription: str | None = None) -> None:
     """Validate credentials for the selected providers without auditing."""
     if provider in ("aws", "all"):
         AWSSecurityAuditor().check_credentials()
     if provider in ("azure", "all"):
-        storage_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
-        if not storage_account_url:
-            raise ConfigurationError(
-                "AZURE_STORAGE_ACCOUNT_URL es obligatorio para validar Azure."
-            )
-        AzureSecurityAuditor(storage_account_url).check_credentials()
+        build_azure_auditor(azure_subscription).check_credentials()
 
 
 def filter_findings(
@@ -239,13 +258,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _run(args: argparse.Namespace) -> int:
     """Ejecuta la auditoría y genera los reportes; puede lanzar CSPMError."""
     if args.dry_run:
-        validate_credentials(args.provider)
+        validate_credentials(args.provider, args.azure_subscription)
         print("Credenciales válidas")
         return 0
     regions = parse_regions(args.regions)
     if regions and args.provider == "azure":
         LOGGER.warning("--regions solo aplica a AWS; se ignora con --provider azure.")
-    outcome = run_audits(args.provider, regions)
+    outcome = run_audits(args.provider, regions, args.azure_subscription)
 
     should_fail = bool(
         args.fail_on_severity

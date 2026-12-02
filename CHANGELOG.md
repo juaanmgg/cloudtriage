@@ -30,6 +30,23 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   `aws-open-ssh-{region}-{sg-id}` (antes `aws-open-ssh-{sg-id}`), y el campo
   `resource` termina en `[{region}]`.
 
+- **Azure: se elimina `AZURE_STORAGE_ACCOUNT_URL`.** El auditor de Azure
+  pasa del plano de datos (`azure-storage-blob`, una sola cuenta) al plano de
+  gestión (`azure-mgmt-storage`): audita todas las cuentas de almacenamiento de
+  la suscripción indicada en `AZURE_SUBSCRIPTION_ID` o `--azure-subscription`,
+  o de todas las suscripciones accesibles si no se indica ninguna. El check de
+  cuenta pública (`allowBlobPublicAccess`) nunca se disparaba con la versión
+  anterior, porque esa propiedad no existe en el plano de datos.
+  Migración: sustituye `AZURE_STORAGE_ACCOUNT_URL` por `AZURE_SUBSCRIPTION_ID`
+  (opcional) y concede el rol `Reader` en la suscripción.
+- **Ids y servicio de los hallazgos de Azure.** `service` pasa de `Azure Blob`
+  a `Azure Storage`; los ids pasan a ser
+  `azure-account-public-{suscripción}-{cuenta}` y
+  `azure-container-public-{cuenta}-{contenedor}`.
+- **Dependencias.** Se eliminan `azure-storage-blob` y `azure-mgmt-resource`
+  (desde su versión 24 ya no incluye `SubscriptionClient`) y se añade
+  `azure-mgmt-resource-subscriptions`.
+
 ### Añadido
 
 - EC2 multi-región: se auditan todas las regiones habilitadas en la cuenta

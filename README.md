@@ -24,6 +24,19 @@ Una herramienta CLI de auditoría de seguridad automatizada diseñada para ident
 - Python 3.10+
 - Credenciales de AWS (`aws configure`) y/o credenciales de Azure (`az login` o variables de entorno).
 
+### Azure: configuración y permisos mínimos
+
+El auditor de Azure usa solo el plano de gestión (Azure Resource Manager), así que
+**basta con el rol integrado `Reader` en la suscripción**. Las credenciales se
+obtienen con `DefaultAzureCredential` (`az login`, variables `AZURE_CLIENT_ID` /
+`AZURE_TENANT_ID` / `AZURE_CLIENT_SECRET`, identidad administrada...).
+
+| Variable / flag | Descripción |
+| :--- | :--- |
+| `--azure-subscription` | Suscripción a auditar (tiene prioridad sobre la variable). |
+| `AZURE_SUBSCRIPTION_ID` | Suscripción a auditar si no se pasa el flag. |
+| _(ninguna)_ | Se auditan todas las suscripciones activas visibles para la identidad. |
+
 ## 🛠️ Uso de la CLI
 
 ```bash
@@ -33,8 +46,8 @@ pip install -r requirements.txt
 # Ejecución por defecto (AWS, todos los formatos y severidades)
 python main.py
 
-# Escanear Azure filtrando solo hallazgos de severidad Crítica y exportando a PDF
-AZURE_STORAGE_ACCOUNT_URL="https://storage.example.test" python main.py --provider azure --min-severity Crítico --format pdf
+# Escanear una suscripción de Azure filtrando solo hallazgos críticos y exportando a PDF
+AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" python main.py --provider azure --min-severity Crítico --format pdf
 
 # Escanear AWS y Azure consolidando reportes en una carpeta específica
 python main.py --provider all --output-dir ./reportes
