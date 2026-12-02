@@ -73,6 +73,42 @@ WORLD_IPV6 = "::/0"
 PORTLESS_PROTOCOLS = frozenset({"icmp", "icmpv6", "1", "58"})
 
 
+CHECK_S3 = "public-s3"
+NO_PUBLIC_ACCESS_BLOCK = "NoSuchPublicAccessBlockConfiguration"
+PUBLIC_ACCESS_BLOCK_OPTIONS = (
+    "BlockPublicAcls",
+    "IgnorePublicAcls",
+    "BlockPublicPolicy",
+    "RestrictPublicBuckets",
+)
+
+
+def effective_public_access_block(
+    account: dict[str, bool], bucket: dict[str, bool]
+) -> dict[str, bool]:
+    """Combine account and bucket PAB: each option applies if either sets it."""
+    return {
+        option: bool(account.get(option)) or bool(bucket.get(option))
+        for option in PUBLIC_ACCESS_BLOCK_OPTIONS
+    }
+
+
+def is_fully_blocked(configuration: dict[str, bool]) -> bool:
+    """True when the 4 Block Public Access options are enabled."""
+    return all(
+        bool(configuration.get(option)) for option in PUBLIC_ACCESS_BLOCK_OPTIONS
+    )
+
+
+def bucket_region_from_location(location_constraint: str | None) -> str:
+    """Translate GetBucketLocation's LocationConstraint into a region code."""
+    if not location_constraint:
+        return "us-east-1"
+    if location_constraint == "EU":
+        return "eu-west-1"
+    return location_constraint
+
+
 def error_code(error: ClientError) -> str:
     """Return the AWS error code of a ClientError."""
     return str(error.response.get("Error", {}).get("Code", ""))
@@ -171,7 +207,7 @@ class AWSSecurityAuditor(BaseAuditor):
         self.regions = self.resolve_regions()
         yield from self.run_check("iam-mfa", self.check_iam_mfa)
         yield from self.run_check("open-ports", self.check_open_ports)
-        yield from self.run_check("public-s3", self.check_public_s3_buckets)
+        yield from self.run_check(CHECK_S3, self.check_public_s3_buckets)
 
     def translate_error(self, error: Exception) -> CSPMError | None:
         """Map botocore exceptions to domain exceptions."""
@@ -328,47 +364,123 @@ class AWSSecurityAuditor(BaseAuditor):
                 )
 
     def check_public_s3_buckets(self) -> Iterator[Finding]:
-        """Yield bucket findings using concurrent public-access checks."""
+        """Yield S3 buckets that are public or lack an effective Public Access Block.
+
+        Severity matrix:
+
+        * effective PAB (account OR bucket) with the 4 options -> no finding;
+        * bucket policy public (``PolicyStatus.IsPublic``) -> CRITICAL;
+        * otherwise -> MEDIUM (public access is not blocked).
+        """
         LOGGER.info("Auditando Buckets S3 (Acceso Público)...")
-        buckets = self.s3_client.list_buckets()["Buckets"]
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            for finding in executor.map(self._check_bucket_public_access, buckets):
+        account_block = self._account_public_access_block()
+        if account_block is not None and is_fully_blocked(account_block):
+            LOGGER.info(
+                "La cuenta tiene activado el Public Access Block completo: "
+                "ningún bucket puede ser público por ACL o política."
+            )
+            return
+        paginator = self.s3_client.get_paginator("list_buckets")
+        buckets = [
+            bucket for page in paginator.paginate() for bucket in page["Buckets"]
+        ]
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            for finding in executor.map(
+                lambda bucket: self._check_bucket_public_access(
+                    bucket, account_block or {}
+                ),
+                buckets,
+            ):
                 if finding is not None:
                     yield finding
 
-    def _check_bucket_public_access(self, bucket: dict[str, Any]) -> Finding | None:
-        bucket_name = bucket["Name"]
+    def _account_public_access_block(self) -> dict[str, bool] | None:
+        """Account-level Public Access Block; ``None`` if it cannot be read."""
         try:
-            config = self.s3_client.get_public_access_block(Bucket=bucket_name)[
-                "PublicAccessBlockConfiguration"
-            ]
-            if all(config.values()):
-                return None
-            return self._finding(
-                "public-s3",
-                bucket_name,
-                Severity.HIGH,
-                "S3",
-                f"Bucket S3: {bucket_name}",
-                "El bucket no tiene bloqueado el acceso público en todas sus políticas.",
-                "Activa todas las opciones de bloqueo de acceso público del bucket.",
+            account_id = str(self._client("sts").get_caller_identity()["Account"])
+        except (ClientError, BotoCoreError) as error:
+            self.handle_resource_error(CHECK_S3, "sts:GetCallerIdentity", error)
+            return None
+        try:
+            response = self._client("s3control").get_public_access_block(
+                AccountId=account_id
             )
         except ClientError as error:
-            if error_code(error) == "NoSuchPublicAccessBlockConfiguration":
+            if error_code(error) == NO_PUBLIC_ACCESS_BLOCK:
+                return {}
+            self.handle_resource_error(CHECK_S3, f"account/{account_id}", error)
+            return None
+        except BotoCoreError as error:
+            self.handle_resource_error(CHECK_S3, f"account/{account_id}", error)
+            return None
+        return dict(response["PublicAccessBlockConfiguration"])
+
+    def _bucket_region(self, bucket: dict[str, Any]) -> str:
+        region = bucket.get("BucketRegion")
+        if region:
+            return str(region)
+        location = self.s3_client.get_bucket_location(Bucket=bucket["Name"])
+        return bucket_region_from_location(location.get("LocationConstraint"))
+
+    def _check_bucket_public_access(
+        self, bucket: dict[str, Any], account_block: dict[str, bool]
+    ) -> Finding | None:
+        bucket_name = bucket["Name"]
+        try:
+            region = self._bucket_region(bucket)
+            # Cliente de la región del bucket: evita redirecciones 301.
+            s3_client = self._client("s3", region)
+            bucket_block = self._bucket_public_access_block(s3_client, bucket_name)
+            effective = effective_public_access_block(account_block, bucket_block)
+            if is_fully_blocked(effective):
+                return None
+            if self._bucket_policy_is_public(s3_client, bucket_name):
                 return self._finding(
-                    "public-s3",
+                    "s3-public-policy",
                     bucket_name,
                     Severity.CRITICAL,
                     "S3",
-                    f"Bucket S3: {bucket_name}",
-                    "El bucket NO tiene configurado ningún bloque de acceso público.",
-                    "Configura Public Access Block en el bucket S3.",
+                    f"Bucket S3: {bucket_name} [{region}]",
+                    "El bucket es público por su política (bucket policy).",
+                    "Elimina las sentencias con Principal \"*\" de la política o "
+                    "restríngelas con condiciones, y activa Block Public Access.",
                 )
-            self.handle_resource_error("public-s3", bucket_name, error)
+            return self._finding(
+                "s3-public-access-block",
+                bucket_name,
+                Severity.MEDIUM,
+                "S3",
+                f"Bucket S3: {bucket_name} [{region}]",
+                "El bucket no tiene bloqueado el acceso público (Block Public "
+                "Access incompleto en el bucket y en la cuenta).",
+                "Activa las 4 opciones de Block Public Access en la cuenta "
+                "o en el bucket.",
+            )
+        except (ClientError, BotoCoreError) as error:
+            self.handle_resource_error(CHECK_S3, bucket_name, error)
             return None
-        except BotoCoreError as error:
-            self.handle_resource_error("public-s3", bucket_name, error)
-            return None
+
+    @staticmethod
+    def _bucket_public_access_block(
+        s3_client: Any, bucket_name: str
+    ) -> dict[str, bool]:
+        try:
+            response = s3_client.get_public_access_block(Bucket=bucket_name)
+        except ClientError as error:
+            if error_code(error) == NO_PUBLIC_ACCESS_BLOCK:
+                return {}
+            raise
+        return dict(response["PublicAccessBlockConfiguration"])
+
+    @staticmethod
+    def _bucket_policy_is_public(s3_client: Any, bucket_name: str) -> bool:
+        try:
+            response = s3_client.get_bucket_policy_status(Bucket=bucket_name)
+        except ClientError as error:
+            if error_code(error) == "NoSuchBucketPolicy":
+                return False
+            raise
+        return bool(response.get("PolicyStatus", {}).get("IsPublic", False))
 
     @staticmethod
     def _finding(

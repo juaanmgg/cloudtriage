@@ -47,6 +47,12 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   (desde su versión 24 ya no incluye `SubscriptionClient`) y se añade
   `azure-mgmt-resource-subscriptions`.
 
+- **Hallazgos de S3.** Nueva matriz de severidad y nuevos ids:
+  `aws-s3-public-policy-{bucket}` (CRITICAL, bucket público por política) y
+  `aws-s3-public-access-block-{bucket}` (MEDIUM, Block Public Access
+  incompleto). Antes se emitía `aws-public-s3-{bucket}` como CRITICAL/HIGH
+  aunque el bucket no fuera público.
+
 ### Añadido
 
 - Variable de entorno `CSPM_PDF_FONT` para indicar la fuente TTF del PDF.
@@ -77,3 +83,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - El PDF fallaba en Docker (`python:3.10-slim` no trae fuentes): la imagen
   instala `fonts-dejavu-core`. Si no hay fuente se muestra un error de
   configuración que explica cómo solucionarlo, en lugar de un traceback.
+- S3: falsos positivos. Se tiene en cuenta el Block Public Access de la cuenta
+  (`s3control:GetPublicAccessBlock`) combinado opción a opción con el del
+  bucket, y el estado de la política (`GetBucketPolicyStatus`). Las llamadas
+  por bucket usan un cliente en la región del bucket. Un `AccessDenied` en un
+  bucket es un error parcial.
