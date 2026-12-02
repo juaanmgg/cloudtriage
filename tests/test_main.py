@@ -1,16 +1,18 @@
+import json
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+import core
 import main
 from core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     ResourceAccessError,
 )
-from core.models import CloudProvider, Finding, Severity
+from core.models import CloudProvider, Finding, ScanError, Severity
 
 
 def make_finding(severity: Severity = Severity.HIGH) -> Finding:
@@ -23,6 +25,16 @@ def make_finding(severity: Severity = Severity.HIGH) -> Finding:
         description="description",
         timestamp=datetime.now(),
         remediation="remediation",
+    )
+
+
+def outcome(findings=(), errors=(), checks_run=3, checks_failed=0):
+    return main.AuditOutcome(
+        findings=list(findings),
+        errors=list(errors),
+        providers=[CloudProvider.AWS],
+        checks_run=checks_run,
+        checks_failed=checks_failed,
     )
 
 
@@ -39,21 +51,26 @@ def test_build_parser_uses_phase_three_defaults():
 
 
 def test_main_provider_flag_selects_requested_provider():
-    with patch("main.collect_findings", return_value=[]) as collect_findings:
+    with (
+        patch("main.run_audits", return_value=outcome()) as run_audits,
+        patch("main.generate_reports", return_value=[]),
+    ):
         assert main.main(["--provider", "azure"]) == 0
 
-    collect_findings.assert_called_once_with("azure")
+    run_audits.assert_called_once_with("azure")
 
 
 def test_main_dispatches_only_csv_report(tmp_path):
     with (
-        patch("main.collect_findings", return_value=[make_finding()]),
+        patch("main.run_audits", return_value=outcome([make_finding()])),
         patch("main.generate_reports") as generate_reports,
     ):
         assert main.main(["--format", "csv", "--output-dir", str(tmp_path)]) == 0
 
     generate_reports.assert_called_once()
     assert generate_reports.call_args.args[1] == "csv"
+    report = generate_reports.call_args.args[0]
+    assert [finding.id for finding in report.findings] == ["finding-1"]
 
 
 def test_filter_findings_keeps_finding_objects():
@@ -67,7 +84,10 @@ def test_filter_findings_keeps_finding_objects():
 
 def test_fail_on_severity_returns_one_when_threshold_is_reached(tmp_path):
     with (
-        patch("main.collect_findings", return_value=[make_finding(Severity.CRITICAL)]),
+        patch(
+            "main.run_audits",
+            return_value=outcome([make_finding(Severity.CRITICAL)]),
+        ),
         patch("main.generate_reports"),
     ):
         assert (
@@ -88,17 +108,17 @@ def test_fail_on_severity_returns_one_when_threshold_is_reached(tmp_path):
 def test_dry_run_validates_credentials_without_auditing():
     with (
         patch("main.validate_credentials") as validate_credentials,
-        patch("main.collect_findings") as collect_findings,
+        patch("main.run_audits") as run_audits,
     ):
         assert main.main(["--dry-run", "--verbose"]) == 0
 
     validate_credentials.assert_called_once_with("aws")
-    collect_findings.assert_not_called()
+    run_audits.assert_not_called()
 
 
 def test_authentication_error_returns_two():
     with patch(
-        "main.collect_findings",
+        "main.run_audits",
         side_effect=AuthenticationError("credenciales inválidas"),
     ):
         assert main.main([]) == 2
@@ -118,7 +138,7 @@ def test_authentication_error_returns_two():
     ],
 )
 def test_expected_errors_exit_two_without_traceback(error, capsys, caplog):
-    with patch("main.collect_findings", side_effect=error):
+    with patch("main.run_audits", side_effect=error):
         assert main.main([]) == 2
 
     captured = capsys.readouterr()
@@ -128,7 +148,7 @@ def test_expected_errors_exit_two_without_traceback(error, capsys, caplog):
 
 def test_verbose_includes_traceback_for_expected_errors(caplog):
     with patch(
-        "main.collect_findings", side_effect=ConfigurationError("falta configuración")
+        "main.run_audits", side_effect=ConfigurationError("falta configuración")
     ):
         assert main.main(["--verbose"]) == 2
 
@@ -146,7 +166,7 @@ def test_dry_run_configuration_error_exits_two(caplog):
 
 def test_report_generation_configuration_error_exits_two(tmp_path, caplog):
     with (
-        patch("main.collect_findings", return_value=[make_finding()]),
+        patch("main.run_audits", return_value=outcome([make_finding()])),
         patch(
             "main.generate_reports",
             side_effect=ConfigurationError("No se encontró una fuente"),
@@ -160,7 +180,7 @@ def test_report_generation_configuration_error_exits_two(tmp_path, caplog):
 def test_unwritable_output_dir_exits_two(tmp_path, caplog):
     blocker = tmp_path / "fichero"
     blocker.write_text("no soy un directorio")
-    with patch("main.collect_findings", return_value=[make_finding()]):
+    with patch("main.run_audits", return_value=outcome([make_finding()])):
         assert main.main(["--output-dir", str(blocker / "reportes")]) == 2
 
     assert "Error de E/S" in caplog.text
@@ -168,11 +188,116 @@ def test_unwritable_output_dir_exits_two(tmp_path, caplog):
 
 
 def test_no_findings_exits_zero(tmp_path):
-    with patch("main.collect_findings", return_value=[]):
+    with patch("main.run_audits", return_value=outcome()):
         assert main.main(["--output-dir", str(tmp_path)]) == 0
+
+    # Los reportes se generan aunque no haya hallazgos (evidencia del escaneo).
+    assert sorted(path.suffix for path in tmp_path.iterdir()) == [
+        ".csv",
+        ".json",
+        ".pdf",
+    ]
 
 
 def test_azure_without_storage_url_exits_two(monkeypatch, caplog):
     monkeypatch.delenv("AZURE_STORAGE_ACCOUNT_URL", raising=False)
     assert main.main(["--provider", "azure"]) == 2
     assert "AZURE_STORAGE_ACCOUNT_URL" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Errores parciales, resumen y código de salida
+# ---------------------------------------------------------------------------
+
+PARTIAL = ScanError(CloudProvider.AWS, "public-s3", "bucket-x", "AccessDenied")
+
+
+def test_partial_errors_reach_reports_and_summary(tmp_path, capsys):
+    with patch(
+        "main.run_audits",
+        return_value=outcome([make_finding(Severity.CRITICAL)], [PARTIAL]),
+    ):
+        assert main.main(["--format", "json", "--output-dir", str(tmp_path)]) == 0
+
+    payload = json.loads(next(tmp_path.glob("*.json")).read_text(encoding="utf-8"))
+    assert payload["errors"] == [PARTIAL.to_dict()]
+    assert payload["metadata"]["providers"] == ["AWS"]
+    assert payload["metadata"]["tool_version"] == core.__version__
+    assert "1 errores" in capsys.readouterr().out
+
+
+def test_partial_errors_do_not_change_exit_code(tmp_path):
+    with patch("main.run_audits", return_value=outcome([], [PARTIAL])):
+        assert main.main(["--format", "csv", "--output-dir", str(tmp_path)]) == 0
+
+
+def test_partial_errors_keep_fail_on_severity_exit_code(tmp_path):
+    with patch(
+        "main.run_audits",
+        return_value=outcome(
+            [make_finding(Severity.CRITICAL)], [PARTIAL], checks_failed=2
+        ),
+    ):
+        args = ["--format", "csv", "--fail-on-severity", "CRITICAL"]
+        assert main.main([*args, "--output-dir", str(tmp_path)]) == 1
+
+
+def test_all_checks_failed_exits_two_and_still_writes_reports(tmp_path, caplog):
+    with patch(
+        "main.run_audits",
+        return_value=outcome([], [PARTIAL], checks_run=3, checks_failed=3),
+    ):
+        assert main.main(["--format", "json", "--output-dir", str(tmp_path)]) == 2
+
+    assert list(tmp_path.glob("*.json"))
+    assert "Todos los checks fallaron" in caplog.text
+
+
+def test_format_summary_counts_by_severity():
+    summary = main.format_summary(
+        [make_finding(Severity.CRITICAL), make_finding(Severity.CRITICAL)],
+        [PARTIAL],
+        hidden=3,
+    )
+
+    assert summary == (
+        "Resumen: 2 hallazgos (CRITICAL: 2, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0); "
+        "1 errores. 3 hallazgos excluidos por --min-severity."
+    )
+
+
+def test_audit_outcome_all_checks_failed():
+    assert outcome(checks_run=2, checks_failed=2).all_checks_failed is True
+    assert outcome(checks_run=2, checks_failed=1).all_checks_failed is False
+    assert outcome(checks_run=0, checks_failed=0).all_checks_failed is False
+
+
+class StubAuditor:
+    def __init__(self, provider, findings, errors, checks_run, checks_failed):
+        self.provider = provider
+        self._findings = findings
+        self.errors = errors
+        self.checks_run = checks_run
+        self.checks_failed = checks_failed
+        self.regions = ["eu-west-1"] if provider is CloudProvider.AWS else []
+        self.subscription_ids = ["sub"] if provider is CloudProvider.AZURE else []
+
+    def audit(self):
+        return iter(self._findings)
+
+
+def test_run_audits_aggregates_auditors():
+    auditors = [
+        StubAuditor(CloudProvider.AWS, [make_finding()], [PARTIAL], ["a", "b"], ["a"]),
+        StubAuditor(CloudProvider.AZURE, [], [], ["c"], ["c"]),
+    ]
+    with patch("main.build_auditors", return_value=auditors):
+        result = main.run_audits("all")
+
+    assert len(result.findings) == 1
+    assert result.errors == [PARTIAL]
+    assert result.providers == [CloudProvider.AWS, CloudProvider.AZURE]
+    assert result.regions == ["eu-west-1"]
+    assert result.azure_subscriptions == ["sub"]
+    assert (result.checks_run, result.checks_failed) == (3, 2)
+    assert result.all_checks_failed is False

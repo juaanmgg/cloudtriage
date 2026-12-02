@@ -223,34 +223,96 @@ def test_cloud_security_auditor_uses_configured_aws_region(mock_boto_client):
 # Tests de manejo de credenciales faltantes
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize(
+    "failing_call",
+    ["get_paginator", "list_buckets"],
+)
 @patch("boto3.client")
-def test_check_iam_mfa_handles_missing_aws_credentials(mock_boto_client):
-    """Muestra el error de credenciales y no interrumpe la auditoría IAM."""
-    mock_boto_client.return_value.get_paginator.side_effect = NoCredentialsError()
+def test_missing_aws_credentials_abort_the_audit(mock_boto_client, failing_call):
+    """Sin credenciales la auditoría se aborta con AuthenticationError."""
+    getattr(mock_boto_client.return_value, failing_call).side_effect = (
+        NoCredentialsError()
+    )
+    mock_boto_client.return_value.list_buckets.return_value = {"Buckets": []}
+    if failing_call == "list_buckets":
+        mock_boto_client.return_value.get_paginator.side_effect = lambda op: (
+            _iam_paginator([]) if op == "list_users" else _ec2_paginator([])
+        )
 
     auditor = CloudSecurityAuditor()
     with pytest.raises(AuthenticationError):
-        list(auditor.check_iam_mfa())
+        list(auditor.audit())
 
 
 @patch("boto3.client")
-def test_check_open_ssh_handles_missing_aws_credentials(mock_boto_client):
-    """Muestra el error de credenciales y no interrumpe la auditoría EC2."""
-    mock_boto_client.return_value.get_paginator.side_effect = NoCredentialsError()
+def test_expired_token_aborts_the_audit(mock_boto_client):
+    """Un token caducado no es un error parcial: aborta la auditoría."""
+    mock_boto_client.return_value.get_paginator.side_effect = ClientError(
+        {"Error": {"Code": "ExpiredToken", "Message": "expired"}}, "ListUsers"
+    )
 
-    auditor = CloudSecurityAuditor()
     with pytest.raises(AuthenticationError):
-        list(auditor.check_open_ssh())
+        list(CloudSecurityAuditor().audit())
+
+
+# ---------------------------------------------------------------------------
+# Errores parciales
+# ---------------------------------------------------------------------------
 
 
 @patch("boto3.client")
-def test_check_public_s3_buckets_handles_missing_aws_credentials(mock_boto_client):
-    """Muestra el error de credenciales y no interrumpe la auditoría S3."""
-    mock_boto_client.return_value.list_buckets.side_effect = NoCredentialsError()
+def test_failing_check_is_recorded_and_audit_continues(mock_boto_client):
+    """Un AccessDenied en IAM no impide auditar EC2 y S3."""
+    client = mock_boto_client.return_value
+
+    def paginator(operation):
+        if operation == "list_users":
+            raise ClientError(
+                {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "ListUsers"
+            )
+        return _ec2_paginator([])
+
+    client.get_paginator.side_effect = paginator
+    client.list_buckets.return_value = {"Buckets": [{"Name": "bucket-ok"}]}
+    client.get_public_access_block.side_effect = ClientError(
+        {"Error": {"Code": "NoSuchPublicAccessBlockConfiguration", "Message": ""}},
+        "GetPublicAccessBlock",
+    )
 
     auditor = CloudSecurityAuditor()
-    with pytest.raises(AuthenticationError):
-        list(auditor.check_public_s3_buckets())
+    findings = list(auditor.audit())
+
+    assert [f.service for f in findings] == ["S3"]
+    assert [(e.check, e.resource) for e in auditor.errors] == [("iam-mfa", "*")]
+    assert "AccessDenied" in auditor.errors[0].message
+    assert auditor.all_checks_failed is False
+
+
+@patch("boto3.client")
+def test_bucket_access_denied_is_partial_error(mock_boto_client):
+    """Un AccessDenied en un bucket concreto no aborta el resto de buckets."""
+    s3_client = mock_boto_client.return_value
+    s3_client.list_buckets.return_value = {
+        "Buckets": [{"Name": "bucket-denegado"}, {"Name": "bucket-abierto"}]
+    }
+
+    def public_access_block(Bucket):
+        code = (
+            "AccessDenied"
+            if Bucket == "bucket-denegado"
+            else "NoSuchPublicAccessBlockConfiguration"
+        )
+        raise ClientError({"Error": {"Code": code, "Message": ""}}, "GetPAB")
+
+    s3_client.get_public_access_block.side_effect = public_access_block
+
+    auditor = CloudSecurityAuditor()
+    findings = list(auditor.check_public_s3_buckets())
+
+    assert [f.resource for f in findings] == ["Bucket S3: bucket-abierto"]
+    assert [(e.check, e.resource) for e in auditor.errors] == [
+        ("public-s3", "bucket-denegado")
+    ]
 
 
 # ---------------------------------------------------------------------------

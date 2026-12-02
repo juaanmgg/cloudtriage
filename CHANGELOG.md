@@ -1,0 +1,47 @@
+# Changelog
+
+Todos los cambios relevantes de este proyecto se documentan en este fichero.
+El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el
+proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+
+## [2.0.0] - Sin publicar
+
+### ⚠️ Cambios incompatibles
+
+- **Formato del reporte JSON.** El fichero deja de ser una lista de hallazgos y
+  pasa a ser un objeto:
+
+  ```json
+  {
+    "metadata": {
+      "tool_version": "2.0.0",
+      "generated_at": "2026-12-02T10:00:00+00:00",
+      "providers": ["AWS"],
+      "regions": ["eu-west-1", "us-east-1"],
+      "azure_subscriptions": []
+    },
+    "findings": [ { "id": "...", "severity": "CRITICAL", "...": "..." } ],
+    "errors": [ { "provider": "AWS", "check": "...", "resource": "...", "message": "..." } ]
+  }
+  ```
+
+  Migración: quien leía `payload[i]` debe leer `payload["findings"][i]`.
+
+### Añadido
+
+- Errores parciales (`ScanError`): un fallo en un recurso, región o check se
+  registra como WARNING, aparece en el JSON (`errors`) y en una sección final
+  del PDF, y la auditoría continúa. Las credenciales inválidas siguen abortando.
+- Resumen al final de la ejecución con el número de hallazgos por severidad y
+  el número de errores.
+- `ConfigurationError` para errores de configuración, que terminan con código 2
+  y un mensaje de una línea (la traza solo aparece con `--verbose`).
+
+### Cambiado
+
+- Los reportes se generan siempre, también cuando no hay hallazgos, para dejar
+  constancia del escaneo y de sus errores.
+- El timestamp del nombre de los reportes pasa a ser UTC (antes, hora local).
+- Código de salida 2 si **todos** los checks fallaron.
+- `pytest` sale de `requirements.txt`; las herramientas de desarrollo están en
+  `requirements-dev.txt`.

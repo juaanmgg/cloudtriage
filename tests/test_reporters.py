@@ -1,13 +1,26 @@
 import csv
 import json
 from datetime import datetime, timezone
+from typing import ClassVar
+from unittest.mock import patch
 
-from core.models import CloudProvider, Finding, Severity
+from fpdf import FPDF
+
+from core.models import (
+    CloudProvider,
+    Finding,
+    ScanError,
+    ScanMetadata,
+    ScanReport,
+    Severity,
+)
 from reporters import CSVReporter, JSONReporter, PDFReporter
 
+GENERATED_AT = datetime(2026, 11, 13, 8, 30, tzinfo=timezone.utc)
 
-def sample_findings() -> list[Finding]:
-    return [
+
+def sample_findings() -> tuple[Finding, ...]:
+    return (
         Finding(
             id="finding-1",
             provider=CloudProvider.AWS,
@@ -17,16 +30,44 @@ def sample_findings() -> list[Finding]:
             description="Descripción con tilde",
             timestamp=datetime(2026, 11, 13, tzinfo=timezone.utc),
             remediation="Activa MFA",
-        )
-    ]
+        ),
+    )
+
+
+def sample_errors() -> tuple[ScanError, ...]:
+    return (
+        ScanError(
+            CloudProvider.AWS, "open-ports", "ap-south-2", "UnauthorizedOperation"
+        ),
+    )
+
+
+def sample_report(findings=None, errors=None) -> ScanReport:
+    return ScanReport(
+        metadata=ScanMetadata(
+            tool_version="9.9.9",
+            generated_at=GENERATED_AT,
+            providers=(CloudProvider.AWS,),
+            regions=("eu-west-1", "us-east-1"),
+        ),
+        findings=sample_findings() if findings is None else findings,
+        errors=sample_errors() if errors is None else errors,
+    )
+
+
+def test_report_file_name_uses_metadata_utc_timestamp(tmp_path):
+    report_path = CSVReporter().generate(sample_report(), tmp_path)
+
+    assert report_path.name == "reporte_seguridad_20261113_083000.csv"
 
 
 def test_csv_reporter_writes_typed_finding_fields(tmp_path):
-    report_path = CSVReporter().generate(sample_findings(), tmp_path, "20261113_000000")
+    report_path = CSVReporter().generate(sample_report(), tmp_path)
 
     with report_path.open(encoding="utf-8", newline="") as report_file:
         rows = list(csv.DictReader(report_file))
 
+    assert len(rows) == 1  # los errores no se escriben en el CSV
     assert rows[0]["id"] == "finding-1"
     assert rows[0]["provider"] == "AWS"
     assert rows[0]["severity"] == "HIGH"
@@ -34,21 +75,98 @@ def test_csv_reporter_writes_typed_finding_fields(tmp_path):
     assert rows[0]["timestamp"] == "2026-11-13T00:00:00+00:00"
 
 
-def test_json_reporter_writes_schema_fields_and_iso_timestamp(tmp_path):
+def test_json_reporter_writes_metadata_findings_and_errors(tmp_path):
+    report_path = JSONReporter().generate(sample_report(), tmp_path)
+
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert set(payload) == {"metadata", "findings", "errors"}
+    assert payload["metadata"] == {
+        "tool_version": "9.9.9",
+        "generated_at": "2026-11-13T08:30:00+00:00",
+        "providers": ["AWS"],
+        "regions": ["eu-west-1", "us-east-1"],
+        "azure_subscriptions": [],
+    }
+    finding = payload["findings"][0]
+    assert finding["provider"] == "AWS"
+    assert finding["severity"] == "HIGH"
+    assert finding["description"] == "Descripción con tilde"
+    assert finding["timestamp"] == "2026-11-13T00:00:00+00:00"
+    assert payload["errors"] == [
+        {
+            "provider": "AWS",
+            "check": "open-ports",
+            "resource": "ap-south-2",
+            "message": "UnauthorizedOperation",
+        }
+    ]
+
+
+def test_json_reporter_writes_empty_lists(tmp_path):
     report_path = JSONReporter().generate(
-        sample_findings(), tmp_path, "20261113_000000"
+        sample_report(findings=(), errors=()), tmp_path
     )
 
     payload = json.loads(report_path.read_text(encoding="utf-8"))
 
-    assert payload[0]["provider"] == "AWS"
-    assert payload[0]["severity"] == "HIGH"
-    assert payload[0]["description"] == "Descripción con tilde"
-    assert payload[0]["timestamp"] == "2026-11-13T00:00:00+00:00"
+    assert payload["findings"] == []
+    assert payload["errors"] == []
 
 
 def test_pdf_reporter_supports_unicode_text(tmp_path):
-    report_path = PDFReporter().generate(sample_findings(), tmp_path, "20261113_000000")
+    report_path = PDFReporter().generate(sample_report(), tmp_path)
 
     assert report_path.exists()
     assert report_path.read_bytes().startswith(b"%PDF")
+
+
+class RecordingFPDF(FPDF):
+    """FPDF that remembers every text written to a cell."""
+
+    texts: ClassVar[list[str]] = []
+
+    @staticmethod
+    def _record(args, kwargs) -> None:
+        # Firma de FPDF: cell(w, h, text, ...) / multi_cell(w, h, text, ...)
+        text = kwargs.get("text", args[2] if len(args) > 2 else "")
+        RecordingFPDF.texts.append(str(text))
+
+    def cell(self, *args, **kwargs):
+        self._record(args, kwargs)
+        return super().cell(*args, **kwargs)
+
+    def multi_cell(self, *args, **kwargs):
+        self._record(args, kwargs)
+        return super().multi_cell(*args, **kwargs)
+
+
+def _pdf_texts(report: ScanReport, tmp_path) -> list[str]:
+    RecordingFPDF.texts = []
+    with patch("reporters.pdf_reporter.FPDF", RecordingFPDF):
+        PDFReporter().generate(report, tmp_path)
+    return RecordingFPDF.texts
+
+
+def test_pdf_reporter_writes_errors_section_last(tmp_path):
+    texts = _pdf_texts(sample_report(), tmp_path)
+
+    section = texts.index("Errores durante el escaneo")
+    assert section > max(
+        index for index, text in enumerate(texts) if "Usuario: ágil" in text
+    )
+    assert any(
+        "open-ports" in text and "ap-south-2" in text for text in texts[section:]
+    )
+
+
+def test_pdf_reporter_omits_errors_section_without_errors(tmp_path):
+    texts = _pdf_texts(sample_report(errors=()), tmp_path)
+
+    assert "Errores durante el escaneo" not in texts
+
+
+def test_pdf_reporter_without_findings_says_so(tmp_path):
+    texts = _pdf_texts(sample_report(findings=(), errors=()), tmp_path)
+
+    assert "No se encontraron hallazgos." in texts

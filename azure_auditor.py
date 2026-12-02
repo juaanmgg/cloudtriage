@@ -15,6 +15,7 @@ from core.base import BaseAuditor
 from core.exceptions import (
     AuthenticationError,
     ConfigurationError,
+    CSPMError,
     ResourceAccessError,
 )
 from core.models import CloudProvider, Finding, Severity
@@ -25,12 +26,15 @@ LOGGER = logging.getLogger(__name__)
 class AzureSecurityAuditor(BaseAuditor):
     """Audit public access settings in an Azure Blob Storage account."""
 
+    provider = CloudProvider.AZURE
+
     def __init__(
         self,
         storage_account_url: str,
         credential: Any | None = None,
         blob_service_client: Any | None = None,
     ) -> None:
+        super().__init__()
         if not self._is_valid_storage_url(storage_account_url):
             raise ConfigurationError(
                 "storage_account_url debe ser una URL HTTPS válida."
@@ -57,17 +61,19 @@ class AzureSecurityAuditor(BaseAuditor):
 
     def audit(self) -> Iterator[Finding]:
         """Yield findings for public account and container access."""
-        try:
-            yield from self.check_public_storage_accounts()
-        except ClientAuthenticationError as error:
-            raise AuthenticationError(
+        yield from self.run_check(
+            "public-storage", self.check_public_storage_accounts
+        )
+
+    def translate_error(self, error: Exception) -> CSPMError | None:
+        """Map Azure SDK exceptions to domain exceptions."""
+        if isinstance(error, ClientAuthenticationError):
+            return AuthenticationError(
                 f"No se pudieron validar las credenciales de Azure: {error}"
-            ) from error
-        except AzureError as error:
-            LOGGER.error("Error leyendo Azure Blob Storage: %s", error)
-            raise ResourceAccessError(
-                f"Error leyendo Azure Blob Storage: {error}"
-            ) from error
+            )
+        if isinstance(error, AzureError):
+            return ResourceAccessError(f"Error leyendo Azure Blob Storage: {error}")
+        return None
 
     def check_credentials(self) -> None:
         """Validate Azure credentials without enumerating containers."""
