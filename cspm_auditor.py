@@ -1,10 +1,10 @@
 """AWS security posture auditor."""
 
+import logging
+import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-import logging
-import os
 from typing import Any
 
 import boto3

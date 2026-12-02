@@ -7,8 +7,8 @@ from .models import CloudProvider, Finding, Severity
 __all__ = [
     "AuthenticationError",
     "BaseAuditor",
-    "CloudProvider",
     "CSPMError",
+    "CloudProvider",
     "Finding",
     "ResourceAccessError",
     "Severity",

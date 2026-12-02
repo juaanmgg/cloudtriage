@@ -1,6 +1,6 @@
 import csv
-from datetime import datetime, timezone
 import json
+from datetime import datetime, timezone
 
 from core.models import CloudProvider, Finding, Severity
 from reporters import CSVReporter, JSONReporter, PDFReporter

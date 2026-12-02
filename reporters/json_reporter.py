@@ -2,9 +2,9 @@
 
 import json
 from collections.abc import Sequence
-from pathlib import Path
 from dataclasses import asdict
 from enum import Enum
+from pathlib import Path
 
 from core.models import Finding
 

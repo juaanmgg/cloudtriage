@@ -1,11 +1,10 @@
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError, NoCredentialsError
 import pytest
+from botocore.exceptions import ClientError, NoCredentialsError
 
-from cspm_auditor import AWS_CLIENT_CONFIG, CloudSecurityAuditor
 from core.exceptions import AuthenticationError
-
+from cspm_auditor import AWS_CLIENT_CONFIG, CloudSecurityAuditor
 
 # ---------------------------------------------------------------------------
 # Helpers para configurar paginadores falsos

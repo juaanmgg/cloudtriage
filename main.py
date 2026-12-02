@@ -1,10 +1,10 @@
 """Command-line interface for the multi-cloud CSPM auditor."""
 
 import argparse
-from collections.abc import Sequence
-from datetime import datetime
 import logging
 import os
+from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 from azure_auditor import AzureSecurityAuditor

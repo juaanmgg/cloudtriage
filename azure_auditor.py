@@ -1,9 +1,9 @@
 """Azure Blob Storage security posture auditor."""
 
+import logging
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-import logging
 from typing import Any
 from urllib.parse import urlsplit
 

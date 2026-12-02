@@ -27,7 +27,7 @@ Una herramienta CLI de auditoría de seguridad automatizada diseñada para ident
 ## 🛠️ Uso de la CLI
 
 ```bash
-# Instalación de dependencias
+# Instalación de dependencias de ejecución
 pip install -r requirements.txt
 
 # Ejecución por defecto (AWS, todos los formatos y severidades)
@@ -60,7 +60,11 @@ python main.py --provider all --output-dir ./reportes
 
 ## 🧪 Ejecución de Pruebas Unitarias
 
+Las herramientas de desarrollo (pytest, pytest-cov, ruff, mypy y moto) están en
+`requirements-dev.txt`, que incluye también `requirements.txt`:
+
 ```bash
+pip install -r requirements-dev.txt
 pytest -v
 ```
 
