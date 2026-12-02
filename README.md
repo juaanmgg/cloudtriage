@@ -112,3 +112,50 @@ docker run --rm cspm-ligero-aws --provider aws --format all --output-dir /app/re
 La imagen incluye la fuente DejaVu (`fonts-dejavu-core`) para el PDF. Fuera de
 Docker, si el sistema no tiene una fuente Unicode conocida, instala DejaVu o
 indica la ruta a un `.ttf` con `CSPM_PDF_FONT=/ruta/a/fuente.ttf`.
+
+## ⚙️ GitHub Actions
+
+- **`ci.yml`** (en cada push y pull request): instala `requirements-dev.txt` y ejecuta
+  `ruff`, `mypy` y `pytest` con cobertura mínima del 85 % en Python 3.10 y 3.12.
+  No usa credenciales: los tests trabajan con mocks, `Stubber` y `moto`.
+- **`aws-audit.yml`** (los lunes a las 06:17 UTC y manualmente con *Run workflow*):
+  audita la cuenta de AWS, sube `reportes/` (CSV, JSON y PDF) como artefacto aunque
+  la auditoría falle, y marca el job como fallido si hay hallazgos `CRITICAL`.
+
+### Rol IAM para el workflow (OIDC, sin claves estáticas)
+
+1. Crea (una vez por cuenta) el proveedor OIDC de GitHub en IAM:
+   URL `https://token.actions.githubusercontent.com`, audiencia `sts.amazonaws.com`.
+2. Crea un rol con esta *trust policy* (sustituye `ACCOUNT_ID`, `OWNER` y `REPO`):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": {
+           "Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+         },
+         "Action": "sts:AssumeRoleWithWebIdentity",
+         "Condition": {
+           "StringEquals": {
+             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+             "token.actions.githubusercontent.com:sub": "repo:OWNER/REPO:ref:refs/heads/main"
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+   La condición `sub` limita el rol a la rama `main` de tu repositorio: no uses
+   comodines como `repo:OWNER/*`.
+3. Adjunta al rol la política gestionada de AWS **`SecurityAudit`**
+   (`arn:aws:iam::aws:policy/SecurityAudit`), de solo lectura. Cubre todas las
+   llamadas del auditor: `iam:GenerateCredentialReport`, `iam:GetCredentialReport`,
+   `ec2:DescribeRegions`, `ec2:DescribeSecurityGroups`, `s3:ListAllMyBuckets`,
+   `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`,
+   `s3:GetBucketPolicyStatus` y `s3:GetAccountPublicAccessBlock`.
+4. En el repositorio, guarda el ARN del rol en el secreto **`AWS_ROLE_ARN`**.
+   Opcionalmente, define la variable `AWS_REGION` (por defecto `us-east-1`).
