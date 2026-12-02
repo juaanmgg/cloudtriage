@@ -55,6 +55,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- Azure: hallazgo MEDIUM `azure-account-public-unset-*` para cuentas con
+  `allowBlobPublicAccess` sin definir (mismo criterio que Azure Policy).
 - Nuevo check `root-mfa` (CRITICAL): cuenta raíz sin MFA.
 - Variable de entorno `CSPM_PDF_FONT` para indicar la fuente TTF del PDF.
 - EC2 multi-región: se auditan todas las regiones habilitadas en la cuenta

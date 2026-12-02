@@ -193,8 +193,14 @@ class AzureSecurityAuditor(BaseAuditor):
         client = self._storage_client_factory(self.credential, subscription_id)
         accounts = list(client.storage_accounts.list())
         for account in accounts:
-            if model_property(account, "allow_blob_public_access") is True:
+            allow_public = model_property(account, "allow_blob_public_access")
+            if allow_public is True:
                 yield self._account_finding(subscription_id, account.name)
+            elif allow_public is None:
+                # Sin valor explícito: la política integrada de Azure y el
+                # script de remediación de Microsoft lo tratan como "no
+                # deshabilitado". No se puede afirmar que sea público -> MEDIUM.
+                yield self._account_unset_finding(subscription_id, account.name)
         # Los clientes del SDK de Azure son thread-safe.
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             for findings in executor.map(
@@ -244,6 +250,24 @@ class AzureSecurityAuditor(BaseAuditor):
             remediation=(
                 "Deshabilita 'Allow Blob anonymous access' en la cuenta de "
                 "almacenamiento (allowBlobPublicAccess = false)."
+            ),
+        )
+
+    @staticmethod
+    def _account_unset_finding(subscription_id: str, account_name: str) -> Finding:
+        return Finding(
+            id=f"azure-account-public-unset-{subscription_id}-{account_name}",
+            provider=CloudProvider.AZURE,
+            service="Azure Storage",
+            resource=f"Storage Account: {account_name} (suscripción {subscription_id})",
+            severity=Severity.MEDIUM,
+            description=(
+                "La cuenta de almacenamiento no deshabilita explícitamente el acceso "
+                "público anónimo (allowBlobPublicAccess sin definir)."
+            ),
+            timestamp=datetime.now(timezone.utc),
+            remediation=(
+                "Define allowBlobPublicAccess = false en la cuenta de almacenamiento."
             ),
         )
 

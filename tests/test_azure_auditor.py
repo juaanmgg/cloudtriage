@@ -130,12 +130,22 @@ def test_detects_public_account_as_critical():
     assert storage.calls == [("credencial", SUB_A)]
 
 
-@pytest.mark.parametrize("allow_public", [False, None])
-def test_private_or_unset_account_is_not_reported(allow_public):
+def test_private_account_is_not_reported():
     storage = FakeStorage()
-    storage.add(SUB_A, [account("cuenta", allow_public=allow_public)])
+    storage.add(SUB_A, [account("cuenta", allow_public=False)])
 
     assert list(make_auditor(storage).audit()) == []
+
+
+def test_unset_allow_blob_public_access_is_medium():
+    """null no es 'deshabilitado': lo mismo que considera Azure Policy."""
+    storage = FakeStorage()
+    storage.add(SUB_A, [account("legada")])
+
+    [finding] = list(make_auditor(storage).audit())
+
+    assert finding.id == f"azure-account-public-unset-{SUB_A}-legada"
+    assert finding.severity.value == "MEDIUM"
 
 
 @pytest.mark.parametrize("level", ["Blob", "Container"])
@@ -165,7 +175,7 @@ def test_no_public_resources_returns_no_findings():
     storage = FakeStorage()
     storage.add(
         SUB_A,
-        [account("a", allow_public=False), account("b")],
+        [account("a", allow_public=False), account("b", allow_public=False)],
         containers={"a": [container("c1")], "b": [container("c2", "None")]},
     )
 
@@ -295,7 +305,7 @@ def test_failing_container_listing_is_partial_error():
     storage = FakeStorage()
     storage.add(
         SUB_A,
-        [account("rota"), account("sana")],
+        [account("rota", allow_public=False), account("sana", allow_public=False)],
         containers={
             "rota": http_error(403, "AuthorizationFailed"),
             "sana": [container("publico", "Container")],
@@ -310,7 +320,7 @@ def test_failing_container_listing_is_partial_error():
 
 
 def test_account_without_resource_group_in_id_is_partial_error():
-    broken = account("rara")
+    broken = account("rara", allow_public=False)
     broken.id = "/subscriptions/x/providers/Microsoft.Storage/storageAccounts/rara"
     storage = FakeStorage()
     storage.add(SUB_A, [broken])
@@ -328,7 +338,9 @@ def test_authentication_error_aborts(where):
     if where == "accounts":
         storage.add(SUB_A, error=auth)
     else:
-        storage.add(SUB_A, [account("cuenta")], containers={"cuenta": auth})
+        storage.add(
+            SUB_A, [account("cuenta", allow_public=False)], containers={"cuenta": auth}
+        )
 
     with pytest.raises(AuthenticationError, match="token caducado"):
         list(make_auditor(storage).audit())
