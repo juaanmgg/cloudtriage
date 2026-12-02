@@ -43,7 +43,7 @@ def test_build_parser_uses_phase_three_defaults():
 
     assert args.provider == "aws"
     assert args.report_format == "all"
-    assert args.min_severity == "Todos"
+    assert args.min_severity == "INFO"
     assert args.output_dir == Path(".")
     assert args.fail_on_severity is None
     assert args.dry_run is False
@@ -76,7 +76,7 @@ def test_main_dispatches_only_csv_report(tmp_path):
 def test_filter_findings_keeps_finding_objects():
     findings = [make_finding(Severity.CRITICAL), make_finding(Severity.LOW)]
 
-    filtered = main.filter_findings(findings, "Crítico")
+    filtered = main.filter_findings(findings, Severity.CRITICAL)
 
     assert filtered == findings[:1]
     assert all(isinstance(finding, Finding) for finding in filtered)
@@ -380,3 +380,81 @@ def test_invalid_regions_exit_two_without_calling_aws(caplog):
     run_audits.assert_not_called()
     assert "eu_west_1" in caplog.text
     assert "Traceback" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Severidades unificadas
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("severity", list(Severity))
+def test_min_severity_accepts_english_values(severity, caplog):
+    assert main.parse_severity(severity.value, "--min-severity") is severity
+    assert "obsoleto" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "legacy, expected",
+    [
+        ("Crítico", Severity.CRITICAL),
+        ("Alto", Severity.HIGH),
+        ("Medio", Severity.MEDIUM),
+        ("Bajo", Severity.LOW),
+        ("Todos", Severity.INFO),
+    ],
+)
+def test_legacy_spanish_values_are_mapped_with_warning(legacy, expected, caplog):
+    assert main.parse_severity(legacy, "--min-severity") is expected
+    assert f"--min-severity {legacy} está obsoleto" in caplog.text
+    assert f"usa --min-severity {expected.value}" in caplog.text
+
+
+@pytest.mark.parametrize("minimum, kept", [
+    (Severity.INFO, 5),
+    (Severity.LOW, 4),
+    (Severity.MEDIUM, 3),
+    (Severity.HIGH, 2),
+    (Severity.CRITICAL, 1),
+])
+def test_filter_findings_by_minimum(minimum, kept):
+    findings = [make_finding(severity) for severity in Severity]
+
+    assert len(main.filter_findings(findings, minimum)) == kept
+
+
+@pytest.mark.parametrize("flag", ["--min-severity", "--fail-on-severity"])
+def test_parser_rejects_unknown_severity(flag, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main.build_parser().parse_args([flag, "URGENTE"])
+
+    assert exit_info.value.code == 2
+
+
+def test_legacy_min_severity_end_to_end(tmp_path, caplog):
+    findings = [make_finding(Severity.CRITICAL), make_finding(Severity.LOW)]
+    with (
+        patch("main.run_audits", return_value=outcome(findings)),
+        patch("main.generate_reports", return_value=[]) as generate_reports,
+    ):
+        args = ["--min-severity", "Alto", "--output-dir", str(tmp_path)]
+        assert main.main(args) == 0
+
+    report = generate_reports.call_args.args[0]
+    assert [f.severity for f in report.findings] == [Severity.CRITICAL]
+    assert "obsoleto" in caplog.text
+
+
+def test_legacy_fail_on_severity_is_accepted(tmp_path):
+    with (
+        patch("main.run_audits", return_value=outcome([make_finding(Severity.HIGH)])),
+        patch("main.generate_reports", return_value=[]),
+    ):
+        args = ["--fail-on-severity", "Alto", "--output-dir", str(tmp_path)]
+        assert main.main(args) == 1
+
+
+def test_help_only_lists_english_severities():
+    help_text = main.build_parser().format_help()
+
+    assert "{CRITICAL,HIGH,MEDIUM,LOW,INFO}" in help_text
+    assert "Crítico" not in help_text

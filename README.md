@@ -47,7 +47,7 @@ pip install -r requirements.txt
 python main.py
 
 # Escanear una suscripción de Azure filtrando solo hallazgos críticos y exportando a PDF
-AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" python main.py --provider azure --min-severity Crítico --format pdf
+AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" python main.py --provider azure --min-severity CRITICAL --format pdf
 
 # Escanear AWS y Azure consolidando reportes en una carpeta específica
 python main.py --provider all --output-dir ./reportes
@@ -59,9 +59,15 @@ python main.py --provider all --output-dir ./reportes
 | :--- | :--- | :--- | :--- |
 | `--provider` | `aws`, `azure`, `all` | `aws` | Proveedor cloud a auditar |
 | `--format` | `csv`, `pdf`, `json`, `all` | `all` | Formato de generación del reporte |
-| `--min-severity` | `Crítico`, `Alto`, `Todos` | `Todos` | Filtro de severidad mínima a reportar |
+| `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` (todos) | Severidad mínima incluida en los reportes |
+| `--regions` | Lista separada por comas | Todas las habilitadas | Regiones de AWS para los checks regionales (EC2) |
+| `--azure-subscription` | Id de suscripción (GUID) | `AZURE_SUBSCRIPTION_ID` o todas | Suscripción de Azure a auditar |
 | `--output-dir` | Ruta de directorio | `.` | Carpeta donde se guardarán los reportes |
 | `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Devuelve 1 si se alcanza la severidad indicada |
+
+> Los valores antiguos en español (`Crítico`, `Alto`, `Medio`, `Bajo`, `Todos`) se
+> siguen aceptando en `--min-severity` y `--fail-on-severity`, pero están obsoletos:
+> se muestra un aviso y se eliminarán en una versión futura.
 | `--dry-run` | Flag | Desactivado | Valida credenciales sin auditar recursos |
 | `--verbose`, `-v` | Flag | Desactivado | Activa logging detallado |
 

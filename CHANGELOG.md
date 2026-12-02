@@ -70,6 +70,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Cambiado
 
+- `--min-severity` acepta `CRITICAL|HIGH|MEDIUM|LOW|INFO` (por defecto `INFO`),
+  igual que `--fail-on-severity`.
 - Un Security Group genera un único hallazgo por puerto aunque varias reglas
   lo abran (antes, uno por regla y con ids duplicados).
 - Los reportes se generan siempre, también cuando no hay hallazgos, para dejar
@@ -78,6 +80,11 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - Código de salida 2 si **todos** los checks fallaron.
 - `pytest` sale de `requirements.txt`; las herramientas de desarrollo están en
   `requirements-dev.txt`.
+
+### Obsoleto
+
+- Los valores en español de `--min-severity` / `--fail-on-severity`
+  (`Crítico`, `Alto`, `Medio`, `Bajo`, `Todos`): siguen funcionando con un aviso.
 
 ### Corregido
 

@@ -26,7 +26,16 @@ from cspm_auditor import AWSSecurityAuditor, parse_regions
 from reporters import CSVReporter, JSONReporter, PDFReporter
 from reporters.base import BaseReporter
 
-SEVERITY_LEVELS = {"Crítico": 4, "Alto": 3, "Medio": 2, "Bajo": 1, "Todos": 0}
+# Valores antiguos en español: se siguen aceptando con un aviso de deprecación.
+LEGACY_SEVERITIES = {
+    "Crítico": Severity.CRITICAL,
+    "Alto": Severity.HIGH,
+    "Medio": Severity.MEDIUM,
+    "Bajo": Severity.LOW,
+    "Todos": Severity.INFO,
+}
+SEVERITY_NAMES = tuple(severity.value for severity in Severity)
+SEVERITY_METAVAR = "{" + ",".join(SEVERITY_NAMES) + "}"
 SEVERITY_RANK = {
     Severity.CRITICAL: 4,
     Severity.HIGH: 3,
@@ -62,9 +71,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--min-severity",
-        choices=tuple(SEVERITY_LEVELS),
-        default="Todos",
-        help="Severidad mínima incluida (por defecto: Todos).",
+        choices=SEVERITY_NAMES + tuple(LEGACY_SEVERITIES),
+        default=Severity.INFO.value,
+        metavar=SEVERITY_METAVAR,
+        help=(
+            "Severidad mínima incluida en los reportes (por defecto: INFO, es "
+            "decir, todos los hallazgos)."
+        ),
     )
     parser.add_argument(
         "--regions",
@@ -92,8 +105,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--fail-on-severity",
-        choices=tuple(severity.value for severity in Severity),
+        choices=SEVERITY_NAMES + tuple(LEGACY_SEVERITIES),
         default=None,
+        metavar=SEVERITY_METAVAR,
         help="Devuelve código 1 si aparece esta severidad o una superior.",
     )
     parser.add_argument(
@@ -185,11 +199,27 @@ def validate_credentials(provider: str, azure_subscription: str | None = None) -
         build_azure_auditor(azure_subscription).check_credentials()
 
 
+def parse_severity(value: str, flag: str) -> Severity:
+    """Convierte el valor de un flag de severidad, aceptando los antiguos."""
+    if value in LEGACY_SEVERITIES:
+        severity = LEGACY_SEVERITIES[value]
+        LOGGER.warning(
+            "%s %s está obsoleto; usa %s %s. Los valores en español se "
+            "eliminarán en una versión futura.",
+            flag,
+            value,
+            flag,
+            severity.value,
+        )
+        return severity
+    return Severity(value)
+
+
 def filter_findings(
-    findings: Sequence[Finding], minimum_severity: str
+    findings: Sequence[Finding], minimum_severity: Severity
 ) -> list[Finding]:
     """Filtra hallazgos sin convertirlos a diccionarios intermedios."""
-    minimum_level = SEVERITY_LEVELS[minimum_severity]
+    minimum_level = SEVERITY_RANK[minimum_severity]
     return [
         finding
         for finding in findings
@@ -226,8 +256,8 @@ def format_summary(
     return summary
 
 
-def _severity_at_least(findings: Sequence[Finding], threshold: str) -> bool:
-    threshold_level = SEVERITY_RANK[Severity(threshold)]
+def _severity_at_least(findings: Sequence[Finding], threshold: Severity) -> bool:
+    threshold_level = SEVERITY_RANK[threshold]
     return any(
         SEVERITY_RANK[finding.severity] >= threshold_level for finding in findings
     )
@@ -261,16 +291,21 @@ def _run(args: argparse.Namespace) -> int:
         validate_credentials(args.provider, args.azure_subscription)
         print("Credenciales válidas")
         return 0
+    min_severity = parse_severity(args.min_severity, "--min-severity")
+    fail_on = (
+        parse_severity(args.fail_on_severity, "--fail-on-severity")
+        if args.fail_on_severity
+        else None
+    )
     regions = parse_regions(args.regions)
     if regions and args.provider == "azure":
         LOGGER.warning("--regions solo aplica a AWS; se ignora con --provider azure.")
     outcome = run_audits(args.provider, regions, args.azure_subscription)
 
-    should_fail = bool(
-        args.fail_on_severity
-        and _severity_at_least(outcome.findings, args.fail_on_severity)
+    should_fail = fail_on is not None and _severity_at_least(
+        outcome.findings, fail_on
     )
-    findings = filter_findings(outcome.findings, args.min_severity)
+    findings = filter_findings(outcome.findings, min_severity)
     if not findings:
         print("No se encontraron hallazgos para los filtros seleccionados.")
 
