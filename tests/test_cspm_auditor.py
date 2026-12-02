@@ -12,9 +12,14 @@ from botocore.exceptions import (
     EndpointConnectionError,
     NoCredentialsError,
     PartialCredentialsError,
+    ProfileNotFound,
 )
 
-from core.exceptions import AuthenticationError, ResourceAccessError
+from core.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    ResourceAccessError,
+)
 from cspm_auditor import AWSSecurityAuditor, CloudSecurityAuditor
 
 
@@ -173,3 +178,40 @@ def test_default_session_is_boto3(monkeypatch):
         "ec2",
         "s3",
     }
+
+
+# ---------------------------------------------------------------------------
+# Errores de configuración y conectividad fuera de los checks
+# ---------------------------------------------------------------------------
+
+
+def test_missing_profile_is_a_configuration_error():
+    session = MagicMock()
+    session.client.side_effect = ProfileNotFound(profile="no-existe")
+
+    with pytest.raises(ConfigurationError, match="no-existe"):
+        AWSSecurityAuditor(session=session)
+
+
+def test_check_credentials_without_network_is_resource_error(fake_session):
+    sts = fake_session.client("sts", "us-east-1")
+    sts.get_caller_identity.side_effect = EndpointConnectionError(
+        endpoint_url="https://sts.amazonaws.com"
+    )
+
+    with pytest.raises(ResourceAccessError, match="No se pudo contactar"):
+        AWSSecurityAuditor(session=fake_session).check_credentials()
+
+
+def test_cli_with_missing_profile_exits_two_without_traceback(monkeypatch, caplog):
+    import main
+
+    monkeypatch.setenv("AWS_PROFILE", "perfil-que-no-existe")
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
+    # Sesión por defecto nueva, para que lea AWS_PROFILE de este test.
+    monkeypatch.setattr("boto3.DEFAULT_SESSION", None)
+
+    assert main.main(["--dry-run"]) == 2
+    assert "perfil-que-no-existe" in caplog.text
+    assert "Traceback" not in caplog.text

@@ -208,11 +208,18 @@ class AWSSecurityAuditor(BaseAuditor):
         with self._clients_lock:
             key = (service_name, region)
             if key not in self._clients:
-                self._clients[key] = self._session.client(
-                    service_name,
-                    region_name=region,
-                    config=AWS_CLIENT_CONFIG,
-                )
+                try:
+                    self._clients[key] = self._session.client(
+                        service_name,
+                        region_name=region,
+                        config=AWS_CLIENT_CONFIG,
+                    )
+                except BotoCoreError as error:
+                    # p. ej. ProfileNotFound: AWS_PROFILE apunta a un perfil
+                    # inexistente. Es configuración, no un fallo de un recurso.
+                    raise ConfigurationError(
+                        f"Configuración de AWS inválida: {error}"
+                    ) from error
             return self._clients[key]
 
     def audit(self) -> Iterator[Finding]:
@@ -251,6 +258,10 @@ class AWSSecurityAuditor(BaseAuditor):
         except ClientError as error:
             raise AuthenticationError(
                 f"No se pudieron validar las credenciales de AWS: {error}"
+            ) from error
+        except BotoCoreError as error:
+            raise ResourceAccessError(
+                f"No se pudo contactar con AWS para validar las credenciales: {error}"
             ) from error
 
     def check_iam_mfa(self) -> Iterator[Finding]:
