@@ -296,6 +296,28 @@ def test_partial_errors_keep_fail_on_severity_exit_code(tmp_path):
         assert main.main([*args, "--output-dir", str(tmp_path)]) == 1
 
 
+def test_fail_on_errors_exits_two_with_partial_errors(tmp_path, caplog):
+    with patch(
+        "main.run_audits",
+        return_value=outcome([make_finding(Severity.CRITICAL)], [PARTIAL]),
+    ):
+        args = ["--format", "json", "--fail-on-errors", "--fail-on-severity", "CRITICAL"]
+        assert main.main([*args, "--output-dir", str(tmp_path)]) == 2
+
+    assert "1 errores parciales" in caplog.text
+    # Los reportes se generan igualmente.
+    assert list(tmp_path.glob("*.json"))
+
+
+@pytest.mark.parametrize(
+    ("findings", "expected"), [([], 0), ([make_finding(Severity.CRITICAL)], 1)]
+)
+def test_fail_on_errors_without_errors_keeps_exit_code(tmp_path, findings, expected):
+    with patch("main.run_audits", return_value=outcome(findings, [])):
+        args = ["--format", "csv", "--fail-on-errors", "--fail-on-severity", "CRITICAL"]
+        assert main.main([*args, "--output-dir", str(tmp_path)]) == expected
+
+
 def test_all_checks_failed_exits_two_and_still_writes_reports(tmp_path, caplog):
     with patch(
         "main.run_audits",

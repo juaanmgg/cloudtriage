@@ -100,6 +100,7 @@ python main.py --provider all --dry-run
 | `--regions` | Regiones separadas por comas | Todas las habilitadas | Regiones de AWS para el check de EC2 |
 | `--azure-subscription` | Id de suscripción (GUID) | `AZURE_SUBSCRIPTION_ID` o todas | Suscripción de Azure a auditar |
 | `--output-dir` | Ruta de directorio | `.` | Carpeta donde se guardarán los reportes |
+| `--fail-on-errors` | Flag | Desactivado | Devuelve 2 si hubo errores parciales (algún recurso, región o check sin auditar) |
 | `--dry-run` | Flag | Desactivado | Valida credenciales sin auditar recursos |
 | `--verbose`, `-v` | Flag | Desactivado | Logging detallado y traza completa de los errores |
 
@@ -125,7 +126,9 @@ se muestra un aviso y se eliminarán en una versión futura.
 - `1`: Se alcanzó el umbral configurado con `--fail-on-severity`.
 - `2`: Error de configuración o de credenciales (mensaje de una línea; usa
   `--verbose` para ver la traza), o **todos** los checks fallaron. Si solo hubo
-  errores parciales, el código lo deciden los hallazgos.
+  errores parciales, el código lo deciden los hallazgos, salvo con
+  `--fail-on-errors`, que devuelve 2. Úsalo en auditorías programadas para que
+  una falta de permisos no pase desapercibida.
 
 ## 📄 Formato de los reportes
 

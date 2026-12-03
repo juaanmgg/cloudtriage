@@ -111,6 +111,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Devuelve código 1 si aparece esta severidad o una superior.",
     )
     parser.add_argument(
+        "--fail-on-errors",
+        action="store_true",
+        help=(
+            "Devuelve código 2 si algún recurso, región o check no se pudo "
+            "auditar (errores parciales), aunque no haya hallazgos."
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Valida credenciales sin auditar recursos ni generar reportes.",
@@ -333,6 +341,12 @@ def _run(args: argparse.Namespace) -> int:
         LOGGER.error(
             "Todos los checks fallaron; la auditoría no es concluyente "
             "(revisa la sección de errores de los reportes)."
+        )
+        return 2
+    if args.fail_on_errors and outcome.errors:
+        LOGGER.error(
+            "La auditoría no es completa: %d errores parciales (--fail-on-errors).",
+            len(outcome.errors),
         )
         return 2
     return 1 if should_fail else 0
