@@ -60,6 +60,10 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- `--fail-on-errors`: código de salida 2 si hubo errores parciales. La
+  auditoría semanal de GitHub Actions lo usa para no fallar en silencio.
+- Dependabot para las GitHub Actions y las dependencias de pip.
+
 - Nuevo check `root-mfa` (CRITICAL): cuenta raíz sin MFA.
 - Variable de entorno `CSPM_PDF_FONT` para indicar la fuente TTF del PDF.
 - EC2 multi-región: se auditan todas las regiones habilitadas en la cuenta
@@ -74,6 +78,13 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   y un mensaje de una línea (la traza solo aparece con `--verbose`).
 
 ### Cambiado
+
+- GitHub Actions fijadas por SHA de commit, con la versión en un comentario.
+  El CI se ejecuta en los pull requests y en los push a `main` (antes, en los
+  push a cualquier rama, lo que duplicaba ejecuciones).
+- `.dockerignore` excluye los reportes generados, las cachés, los tests y la
+  configuración de desarrollo: un `docker build` hecho tras una auditoría local
+  ya no mete reportes con datos reales en la imagen.
 
 - `--min-severity` acepta `CRITICAL|HIGH|MEDIUM|LOW|INFO` (por defecto `INFO`),
   igual que `--fail-on-severity`.

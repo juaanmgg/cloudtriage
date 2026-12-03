@@ -1,8 +1,35 @@
-venv/
-__pycache__/
+# Control de versiones y CI
 .git/
 .github/
+
+# Entornos y cachés
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Reportes generados: contienen datos reales de las cuentas auditadas
+reporte_seguridad_*
+reportes/
 *.csv
 *.pdf
+*.json
+
+# Secretos
 .env
-.venv/
+.env.*
+
+# Solo para desarrollo
+tests/
+requirements-dev.txt
+ruff.toml
+mypy.ini
+pytest.ini
+CLAUDE.md
+.claude/
