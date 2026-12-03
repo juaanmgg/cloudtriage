@@ -213,6 +213,21 @@ def test_partial_pab_without_public_policy_is_medium(fake_session):
     assert finding.severity.value == "MEDIUM"
 
 
+def test_public_policy_with_restrict_public_buckets_is_not_critical(fake_session):
+    """RestrictPublicBuckets limita la política pública a la propia cuenta."""
+    setup_s3(
+        fake_session,
+        account_block={**NONE, "RestrictPublicBuckets": True},
+        buckets=[{"name": "web", "region": "us-east-1", "block": None, "public": True}],
+    )
+
+    _, [finding] = run(fake_session)
+
+    assert finding.severity.value == "MEDIUM"
+    assert finding.id == "aws-s3-public-access-block-web"
+    fake_session.client("s3", "us-east-1").get_bucket_policy_status.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # Regiones de los buckets
 # ---------------------------------------------------------------------------
@@ -274,6 +289,34 @@ def test_bucket_access_denied_is_partial_error(fake_session, where):
     assert [f.id for f in findings] == ["aws-s3-public-policy-ok"]
     assert [(e.check, e.resource) for e in auditor.errors] == [("public-s3", "denegado")]
     assert "AccessDenied" in auditor.errors[0].message
+
+
+def test_every_bucket_failing_fails_the_check(fake_session):
+    denied = client_error("AccessDenied")
+    setup_s3(
+        fake_session,
+        buckets=[
+            {"name": "a", "region": "us-east-1", "block": denied},
+            {"name": "b", "region": "us-east-1", "block": denied},
+        ],
+    )
+
+    auditor = AWSSecurityAuditor(session=fake_session)
+    findings = list(auditor.run_check("public-s3", auditor.check_public_s3_buckets))
+
+    assert findings == []
+    assert auditor.checks_failed == ["public-s3"]
+    # Los buckets se auditan en paralelo: el orden de sus errores no es fijo.
+    assert sorted(e.resource for e in auditor.errors) == ["*", "a", "b"]
+
+
+def test_no_buckets_is_not_a_failure(fake_session):
+    setup_s3(fake_session, buckets=[])
+
+    auditor = AWSSecurityAuditor(session=fake_session)
+
+    assert list(auditor.run_check("public-s3", auditor.check_public_s3_buckets)) == []
+    assert auditor.checks_failed == []
 
 
 def test_account_pab_denied_is_partial_error_and_buckets_are_checked(fake_session):

@@ -16,7 +16,7 @@ Una herramienta CLI de auditoría de seguridad automatizada diseñada para ident
 | AWS | `iam-mfa` | HIGH | Usuarios IAM **con contraseña de consola** y sin MFA. Los usuarios solo programáticos no se marcan. |
 | AWS | `open-ssh` | CRITICAL | Security Groups con el puerto 22 abierto a `0.0.0.0/0` o `::/0`, en **todas las regiones habilitadas**. |
 | AWS | `open-rdp` | CRITICAL | Ídem para el puerto 3389 (RDP). |
-| AWS | `s3-public-policy` | CRITICAL | Bucket público por su política (`GetBucketPolicyStatus`). |
+| AWS | `s3-public-policy` | CRITICAL | Bucket público por su política (`GetBucketPolicyStatus`), salvo que `RestrictPublicBuckets` esté activo en la cuenta o en el bucket: en ese caso la política solo da acceso a la propia cuenta y el bucket se reporta como `s3-public-access-block`. |
 | AWS | `s3-public-access-block` | MEDIUM | Bucket sin Block Public Access efectivo (cuenta + bucket) aunque no sea público. Si la cuenta tiene las 4 opciones activadas no se reporta ningún bucket. |
 | Azure | `account-public` | HIGH | Storage Account que permite el acceso anónimo a blobs: `allowBlobPublicAccess` a `true` o sin definir (Azure lo interpreta como `true`). |
 | Azure | `container-public` | CRITICAL | Contenedor con acceso público `Blob` o `Container` en una cuenta que lo permite. Si la cuenta tiene `allowBlobPublicAccess = false`, el contenedor no está expuesto y no se reporta. |

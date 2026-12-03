@@ -100,7 +100,9 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   (`s3control:GetPublicAccessBlock`) combinado opción a opción con el del
   bucket, y el estado de la política (`GetBucketPolicyStatus`). Las llamadas
   por bucket usan un cliente en la región del bucket. Un `AccessDenied` en un
-  bucket es un error parcial.
+  bucket es un error parcial; si fallan todos los buckets, el check se marca
+  como fallido. Una política pública con `RestrictPublicBuckets` efectivo ya no
+  es CRITICAL (solo da acceso a la propia cuenta), sino MEDIUM.
 - IAM MFA: falsos positivos. Se usa el credential report de IAM: solo se
   reportan usuarios con contraseña de consola (`password_enabled`) y sin MFA;
   los usuarios con solo claves programáticas ya no se marcan.

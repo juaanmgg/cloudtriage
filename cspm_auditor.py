@@ -422,8 +422,13 @@ class AWSSecurityAuditor(BaseAuditor):
         Severity matrix:
 
         * effective PAB (account OR bucket) with the 4 options -> no finding;
-        * bucket policy public (``PolicyStatus.IsPublic``) -> CRITICAL;
-        * otherwise -> MEDIUM (public access is not blocked).
+        * bucket policy public (``PolicyStatus.IsPublic``) and no effective
+          ``RestrictPublicBuckets`` -> CRITICAL;
+        * otherwise -> MEDIUM (public access is not blocked). A public policy
+          with ``RestrictPublicBuckets`` only grants access to AWS service
+          principals and the owner account, so it is not exposed.
+
+        If every bucket fails, the check fails (``ResourceAccessError``).
         """
         LOGGER.info("Auditando Buckets S3 (Acceso Público)...")
         account_block = self._account_public_access_block()
@@ -437,15 +442,20 @@ class AWSSecurityAuditor(BaseAuditor):
         buckets = [
             bucket for page in paginator.paginate() for bucket in page["Buckets"]
         ]
+        failed = 0
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            for finding in executor.map(
+            for audited, finding in executor.map(
                 lambda bucket: self._check_bucket_public_access(
                     bucket, account_block or {}
                 ),
                 buckets,
             ):
-                if finding is not None:
+                if not audited:
+                    failed += 1
+                elif finding is not None:
                     yield finding
+        if buckets and failed == len(buckets):
+            raise ResourceAccessError("No se pudo auditar ningún bucket de S3.")
 
     def _account_public_access_block(self) -> dict[str, bool] | None:
         """Account-level Public Access Block; ``None`` if it cannot be read."""
@@ -477,7 +487,8 @@ class AWSSecurityAuditor(BaseAuditor):
 
     def _check_bucket_public_access(
         self, bucket: dict[str, Any], account_block: dict[str, bool]
-    ) -> Finding | None:
+    ) -> tuple[bool, Finding | None]:
+        """Return ``(audited, finding)``; ``audited`` is False on a partial error."""
         bucket_name = bucket["Name"]
         try:
             region = self._bucket_region(bucket)
@@ -486,9 +497,11 @@ class AWSSecurityAuditor(BaseAuditor):
             bucket_block = self._bucket_public_access_block(s3_client, bucket_name)
             effective = effective_public_access_block(account_block, bucket_block)
             if is_fully_blocked(effective):
-                return None
-            if self._bucket_policy_is_public(s3_client, bucket_name):
-                return self._finding(
+                return True, None
+            if not effective["RestrictPublicBuckets"] and self._bucket_policy_is_public(
+                s3_client, bucket_name
+            ):
+                return True, self._finding(
                     "s3-public-policy",
                     bucket_name,
                     Severity.CRITICAL,
@@ -498,7 +511,7 @@ class AWSSecurityAuditor(BaseAuditor):
                     "Elimina las sentencias con Principal \"*\" de la política o "
                     "restríngelas con condiciones, y activa Block Public Access.",
                 )
-            return self._finding(
+            return True, self._finding(
                 "s3-public-access-block",
                 bucket_name,
                 Severity.MEDIUM,
@@ -511,7 +524,7 @@ class AWSSecurityAuditor(BaseAuditor):
             )
         except (ClientError, BotoCoreError) as error:
             self.handle_resource_error(CHECK_S3, bucket_name, error)
-            return None
+            return False, None
 
     @staticmethod
     def _bucket_public_access_block(
