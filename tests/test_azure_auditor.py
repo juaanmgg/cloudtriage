@@ -117,14 +117,15 @@ def http_error(status, message):
 # ---------------------------------------------------------------------------
 
 
-def test_detects_public_account_as_critical():
+def test_detects_public_account_as_high():
     storage = FakeStorage()
     storage.add(SUB_A, [account("cuentapublica", allow_public=True)])
 
     [finding] = list(make_auditor(storage).audit())
 
     assert finding.id == f"azure-account-public-{SUB_A}-cuentapublica"
-    assert finding.severity.value == "CRITICAL"
+    assert finding.severity.value == "HIGH"
+    assert "(allowBlobPublicAccess true)" in finding.description
     assert finding.service == "Azure Storage"
     assert SUB_A in finding.resource and "cuentapublica" in finding.resource
     assert storage.calls == [("credencial", SUB_A)]
@@ -137,19 +138,40 @@ def test_private_account_is_not_reported():
     assert list(make_auditor(storage).audit()) == []
 
 
-def test_unset_allow_blob_public_access_is_medium():
-    """null no es 'deshabilitado': lo mismo que considera Azure Policy."""
+def test_unset_allow_blob_public_access_counts_as_allowed():
+    """null = permitido: Microsoft documenta que la interpretación por defecto es true."""
     storage = FakeStorage()
-    storage.add(SUB_A, [account("legada")])
+    client = storage.add(
+        SUB_A,
+        [account("legada")],
+        containers={"legada": [container("publico", "Blob")]},
+    )
 
-    [finding] = list(make_auditor(storage).audit())
+    findings = list(make_auditor(storage).audit())
 
-    assert finding.id == f"azure-account-public-unset-{SUB_A}-legada"
-    assert finding.severity.value == "MEDIUM"
+    assert [(f.id, f.severity.value) for f in findings] == [
+        (f"azure-account-public-{SUB_A}-legada", "HIGH"),
+        (f"azure-container-public-{SUB_A}-legada-publico", "CRITICAL"),
+    ]
+    assert "sin definir" in findings[0].description
+    client.blob_containers.list.assert_called_once()
+
+
+def test_public_container_in_account_that_disallows_it_is_not_reported():
+    """Con allowBlobPublicAccess = false el nivel del contenedor no tiene efecto."""
+    storage = FakeStorage()
+    client = storage.add(
+        SUB_A,
+        [account("cerrada", allow_public=False)],
+        containers={"cerrada": [container("publico", "Container")]},
+    )
+
+    assert list(make_auditor(storage).audit()) == []
+    client.blob_containers.list.assert_not_called()
 
 
 @pytest.mark.parametrize("level", ["Blob", "Container"])
-def test_detects_public_container_as_high(level):
+def test_detects_public_container_as_critical(level):
     storage = FakeStorage()
     client = storage.add(
         SUB_A,
@@ -161,9 +183,9 @@ def test_detects_public_container_as_high(level):
 
     container_findings = [f for f in findings if "container" in f.id]
     assert [f.id for f in container_findings] == [
-        "azure-container-public-cuenta-publico"
+        f"azure-container-public-{SUB_A}-cuenta-publico"
     ]
-    assert container_findings[0].severity.value == "HIGH"
+    assert container_findings[0].severity.value == "CRITICAL"
     assert container_findings[0].description == (
         f"El contenedor permite acceso público anónimo ({level})."
     )
@@ -305,7 +327,7 @@ def test_failing_container_listing_is_partial_error():
     storage = FakeStorage()
     storage.add(
         SUB_A,
-        [account("rota", allow_public=False), account("sana", allow_public=False)],
+        [account("rota", allow_public=True), account("sana", allow_public=True)],
         containers={
             "rota": http_error(403, "AuthorizationFailed"),
             "sana": [container("publico", "Container")],
@@ -315,19 +337,21 @@ def test_failing_container_listing_is_partial_error():
     auditor = make_auditor(storage)
     findings = list(auditor.audit())
 
-    assert [f.id for f in findings] == ["azure-container-public-sana-publico"]
+    assert [f.id for f in findings if "container" in f.id] == [
+        f"azure-container-public-{SUB_A}-sana-publico"
+    ]
     assert [e.resource for e in auditor.errors] == [f"{SUB_A}/rota"]
 
 
 def test_account_without_resource_group_in_id_is_partial_error():
-    broken = account("rara", allow_public=False)
+    broken = account("rara", allow_public=True)
     broken.id = "/subscriptions/x/providers/Microsoft.Storage/storageAccounts/rara"
     storage = FakeStorage()
     storage.add(SUB_A, [broken])
 
     auditor = make_auditor(storage)
 
-    assert list(auditor.audit()) == []
+    assert [f.id for f in auditor.audit()] == [f"azure-account-public-{SUB_A}-rara"]
     assert [e.resource for e in auditor.errors] == [f"{SUB_A}/rara"]
 
 
@@ -339,7 +363,7 @@ def test_authentication_error_aborts(where):
         storage.add(SUB_A, error=auth)
     else:
         storage.add(
-            SUB_A, [account("cuenta", allow_public=False)], containers={"cuenta": auth}
+            SUB_A, [account("cuenta", allow_public=True)], containers={"cuenta": auth}
         )
 
     with pytest.raises(AuthenticationError, match="token caducado"):
@@ -507,8 +531,8 @@ def test_real_storage_client_against_arm_json():
     findings = list(auditor.audit())
 
     assert [(f.severity.value, f.id) for f in findings] == [
-        ("CRITICAL", f"azure-account-public-{SUB_A}-acc1"),
-        ("HIGH", "azure-container-public-acc1-pub"),
+        ("HIGH", f"azure-account-public-{SUB_A}-acc1"),
+        ("CRITICAL", f"azure-container-public-{SUB_A}-acc1-pub"),
     ]
     assert auditor.errors == []
     assert transport.paths == [

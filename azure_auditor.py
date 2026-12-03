@@ -174,7 +174,17 @@ class AzureSecurityAuditor(BaseAuditor):
         return subscriptions
 
     def check_storage_public_access(self) -> Iterator[Finding]:
-        """Yield public storage accounts (CRITICAL) and containers (HIGH)."""
+        """Yield storage accounts that allow anonymous blob access and public containers.
+
+        Severity matrix:
+
+        * ``allowBlobPublicAccess = false`` -> no finding; containers are not
+          listed because their public level has no effect;
+        * ``allowBlobPublicAccess`` true or unset (Microsoft: "the default
+          interpretation is true") -> account finding, HIGH;
+        * container with ``Blob``/``Container`` access in an account that
+          allows it -> CRITICAL (data actually exposed).
+        """
         self.subscription_ids = self.resolve_subscriptions()
         failed = 0
         for subscription_id in self.subscription_ids:
@@ -191,23 +201,23 @@ class AzureSecurityAuditor(BaseAuditor):
 
     def _audit_subscription(self, subscription_id: str) -> Iterator[Finding]:
         client = self._storage_client_factory(self.credential, subscription_id)
-        accounts = list(client.storage_accounts.list())
-        for account in accounts:
+        allowing = []
+        for account in client.storage_accounts.list():
             allow_public = model_property(account, "allow_blob_public_access")
-            if allow_public is True:
-                yield self._account_finding(subscription_id, account.name)
-            elif allow_public is None:
-                # Sin valor explícito: la política integrada de Azure y el
-                # script de remediación de Microsoft lo tratan como "no
-                # deshabilitado". No se puede afirmar que sea público -> MEDIUM.
-                yield self._account_unset_finding(subscription_id, account.name)
+            if allow_public is False:
+                continue
+            # Sin valor explícito, Azure lo interpreta como permitido.
+            allowing.append(account)
+            yield self._account_finding(
+                subscription_id, str(account.name), explicit=allow_public is True
+            )
         # Los clientes del SDK de Azure son thread-safe.
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             for findings in executor.map(
                 lambda account: self._container_findings(
                     client, subscription_id, account
                 ),
-                accounts,
+                allowing,
             ):
                 yield from findings
 
@@ -235,16 +245,19 @@ class AzureSecurityAuditor(BaseAuditor):
         return findings
 
     @staticmethod
-    def _account_finding(subscription_id: str, account_name: str) -> Finding:
+    def _account_finding(
+        subscription_id: str, account_name: str, *, explicit: bool
+    ) -> Finding:
+        setting = "true" if explicit else "sin definir, Azure lo interpreta como true"
         return Finding(
             id=f"azure-account-public-{subscription_id}-{account_name}",
             provider=CloudProvider.AZURE,
             service="Azure Storage",
             resource=f"Storage Account: {account_name} (suscripción {subscription_id})",
-            severity=Severity.CRITICAL,
+            severity=Severity.HIGH,
             description=(
                 "La cuenta de almacenamiento permite acceso público anónimo a blobs "
-                "(allowBlobPublicAccess = true)."
+                f"(allowBlobPublicAccess {setting})."
             ),
             timestamp=datetime.now(timezone.utc),
             remediation=(
@@ -254,36 +267,18 @@ class AzureSecurityAuditor(BaseAuditor):
         )
 
     @staticmethod
-    def _account_unset_finding(subscription_id: str, account_name: str) -> Finding:
-        return Finding(
-            id=f"azure-account-public-unset-{subscription_id}-{account_name}",
-            provider=CloudProvider.AZURE,
-            service="Azure Storage",
-            resource=f"Storage Account: {account_name} (suscripción {subscription_id})",
-            severity=Severity.MEDIUM,
-            description=(
-                "La cuenta de almacenamiento no deshabilita explícitamente el acceso "
-                "público anónimo (allowBlobPublicAccess sin definir)."
-            ),
-            timestamp=datetime.now(timezone.utc),
-            remediation=(
-                "Define allowBlobPublicAccess = false en la cuenta de almacenamiento."
-            ),
-        )
-
-    @staticmethod
     def _container_finding(
         subscription_id: str, account_name: str, container_name: str, access: str
     ) -> Finding:
         return Finding(
-            id=f"azure-container-public-{account_name}-{container_name}",
+            id=f"azure-container-public-{subscription_id}-{account_name}-{container_name}",
             provider=CloudProvider.AZURE,
             service="Azure Storage",
             resource=(
                 f"Contenedor: {account_name}/{container_name} "
                 f"(suscripción {subscription_id})"
             ),
-            severity=Severity.HIGH,
+            severity=Severity.CRITICAL,
             description=f"El contenedor permite acceso público anónimo ({access}).",
             timestamp=datetime.now(timezone.utc),
             remediation="Cambia el nivel de acceso público del contenedor a 'Private'.",

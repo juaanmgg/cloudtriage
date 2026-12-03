@@ -18,9 +18,8 @@ Una herramienta CLI de auditoría de seguridad automatizada diseñada para ident
 | AWS | `open-rdp` | CRITICAL | Ídem para el puerto 3389 (RDP). |
 | AWS | `s3-public-policy` | CRITICAL | Bucket público por su política (`GetBucketPolicyStatus`). |
 | AWS | `s3-public-access-block` | MEDIUM | Bucket sin Block Public Access efectivo (cuenta + bucket) aunque no sea público. Si la cuenta tiene las 4 opciones activadas no se reporta ningún bucket. |
-| Azure | `account-public` | CRITICAL | Storage Account con `allowBlobPublicAccess = true`. |
-| Azure | `account-public-unset` | MEDIUM | Storage Account con `allowBlobPublicAccess` sin definir (no está deshabilitado explícitamente; Azure Policy lo considera no conforme). |
-| Azure | `container-public` | HIGH | Contenedor con acceso público `Blob` o `Container`. |
+| Azure | `account-public` | HIGH | Storage Account que permite el acceso anónimo a blobs: `allowBlobPublicAccess` a `true` o sin definir (Azure lo interpreta como `true`). |
+| Azure | `container-public` | CRITICAL | Contenedor con acceso público `Blob` o `Container` en una cuenta que lo permite. Si la cuenta tiene `allowBlobPublicAccess = false`, el contenedor no está expuesto y no se reporta. |
 
 Además:
 

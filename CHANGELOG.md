@@ -42,7 +42,12 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **Ids y servicio de los hallazgos de Azure.** `service` pasa de `Azure Blob`
   a `Azure Storage`; los ids pasan a ser
   `azure-account-public-{suscripción}-{cuenta}` y
-  `azure-container-public-{cuenta}-{contenedor}`.
+  `azure-container-public-{suscripción}-{cuenta}-{contenedor}`.
+- **Severidades de Azure Storage.** Una cuenta que permite el acceso anónimo
+  (`allowBlobPublicAccess` true **o sin definir**, que Azure interpreta como
+  true) es HIGH. Un contenedor `Blob`/`Container` es CRITICAL y solo se reporta
+  si su cuenta lo permite: con `allowBlobPublicAccess = false` el nivel del
+  contenedor no tiene efecto y ya no se lista.
 - **Dependencias.** Se eliminan `azure-storage-blob` y `azure-mgmt-resource`
   (desde su versión 24 ya no incluye `SubscriptionClient`) y se añade
   `azure-mgmt-resource-subscriptions`.
@@ -55,8 +60,6 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
-- Azure: hallazgo MEDIUM `azure-account-public-unset-*` para cuentas con
-  `allowBlobPublicAccess` sin definir (mismo criterio que Azure Policy).
 - Nuevo check `root-mfa` (CRITICAL): cuenta raíz sin MFA.
 - Variable de entorno `CSPM_PDF_FONT` para indicar la fuente TTF del PDF.
 - EC2 multi-región: se auditan todas las regiones habilitadas en la cuenta
