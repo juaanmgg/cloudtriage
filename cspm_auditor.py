@@ -426,7 +426,8 @@ class AWSSecurityAuditor(BaseAuditor):
           ``RestrictPublicBuckets`` -> CRITICAL;
         * otherwise -> MEDIUM (public access is not blocked). A public policy
           with ``RestrictPublicBuckets`` only grants access to AWS service
-          principals and the owner account, so it is not exposed.
+          principals and the owner account, so it is not exposed; the MEDIUM
+          finding says so, because disabling that option would expose it.
 
         If every bucket fails, the check fails (``ResourceAccessError``).
         """
@@ -498,9 +499,8 @@ class AWSSecurityAuditor(BaseAuditor):
             effective = effective_public_access_block(account_block, bucket_block)
             if is_fully_blocked(effective):
                 return True, None
-            if not effective["RestrictPublicBuckets"] and self._bucket_policy_is_public(
-                s3_client, bucket_name
-            ):
+            policy_public = self._bucket_policy_is_public(s3_client, bucket_name)
+            if policy_public and not effective["RestrictPublicBuckets"]:
                 return True, self._finding(
                     "s3-public-policy",
                     bucket_name,
@@ -511,14 +511,22 @@ class AWSSecurityAuditor(BaseAuditor):
                     "Elimina las sentencias con Principal \"*\" de la política o "
                     "restríngelas con condiciones, y activa Block Public Access.",
                 )
+            description = (
+                "El bucket no tiene bloqueado el acceso público (Block Public "
+                "Access incompleto en el bucket y en la cuenta)."
+            )
+            if policy_public:
+                description += (
+                    " Su política es pública: RestrictPublicBuckets impide hoy el "
+                    "acceso, pero si se desactiva el bucket quedará expuesto."
+                )
             return True, self._finding(
                 "s3-public-access-block",
                 bucket_name,
                 Severity.MEDIUM,
                 "S3",
                 f"Bucket S3: {bucket_name} [{region}]",
-                "El bucket no tiene bloqueado el acceso público (Block Public "
-                "Access incompleto en el bucket y en la cuenta).",
+                description,
                 "Activa las 4 opciones de Block Public Access en la cuenta "
                 "o en el bucket.",
             )

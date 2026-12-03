@@ -43,11 +43,13 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   a `Azure Storage`; los ids pasan a ser
   `azure-account-public-{suscripción}-{cuenta}` y
   `azure-container-public-{suscripción}-{cuenta}-{contenedor}`.
-- **Severidades de Azure Storage.** Una cuenta que permite el acceso anónimo
-  (`allowBlobPublicAccess` true **o sin definir**, que Azure interpreta como
-  true) es HIGH. Un contenedor `Blob`/`Container` es CRITICAL y solo se reporta
-  si su cuenta lo permite: con `allowBlobPublicAccess = false` el nivel del
-  contenedor no tiene efecto y ya no se lista.
+- **Severidades de Azure Storage.** Una cuenta que no deshabilita el acceso
+  anónimo (`allowBlobPublicAccess` true **o sin definir**, como el script de
+  remediación y la Azure Policy de Microsoft) es HIGH. Un contenedor
+  `Blob`/`Container` es CRITICAL si su cuenta lo permite explícitamente y HIGH
+  si el valor está sin definir. Con `allowBlobPublicAccess = false` el nivel
+  del contenedor no tiene efecto y ya no se lista. Tampoco se listan los
+  contenedores de las cuentas `FileStorage`, que no tienen servicio de blobs.
 - **Dependencias.** Se eliminan `azure-storage-blob` y `azure-mgmt-resource`
   (desde su versión 24 ya no incluye `SubscriptionClient`) y se añade
   `azure-mgmt-resource-subscriptions`.
@@ -61,7 +63,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 ### Añadido
 
 - `--fail-on-errors`: código de salida 2 si hubo errores parciales. La
-  auditoría semanal de GitHub Actions lo usa para no fallar en silencio.
+  auditoría semanal de GitHub Actions lo usa para no fallar en silencio. Si
+  también se alcanza `--fail-on-severity`, prevalece el código 1.
 - Dependabot para las GitHub Actions y las dependencias de pip.
 
 - Nuevo check `root-mfa` (CRITICAL): cuenta raíz sin MFA.
@@ -113,7 +116,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   por bucket usan un cliente en la región del bucket. Un `AccessDenied` en un
   bucket es un error parcial; si fallan todos los buckets, el check se marca
   como fallido. Una política pública con `RestrictPublicBuckets` efectivo ya no
-  es CRITICAL (solo da acceso a la propia cuenta), sino MEDIUM.
+  es CRITICAL (solo da acceso a la propia cuenta), sino MEDIUM, y el hallazgo
+  avisa de que la política es pública.
 - IAM MFA: falsos positivos. Se usa el credential report de IAM: solo se
   reportan usuarios con contraseña de consola (`password_enabled`) y sin MFA;
   los usuarios con solo claves programáticas ya no se marcan.

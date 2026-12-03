@@ -125,7 +125,7 @@ def test_detects_public_account_as_high():
 
     assert finding.id == f"azure-account-public-{SUB_A}-cuentapublica"
     assert finding.severity.value == "HIGH"
-    assert "(allowBlobPublicAccess true)" in finding.description
+    assert "(allowBlobPublicAccess = true)" in finding.description
     assert finding.service == "Azure Storage"
     assert SUB_A in finding.resource and "cuentapublica" in finding.resource
     assert storage.calls == [("credencial", SUB_A)]
@@ -138,8 +138,11 @@ def test_private_account_is_not_reported():
     assert list(make_auditor(storage).audit()) == []
 
 
-def test_unset_allow_blob_public_access_counts_as_allowed():
-    """null = permitido: Microsoft documenta que la interpretación por defecto es true."""
+def test_unset_allow_blob_public_access_counts_as_not_disallowed():
+    """null no es 'deshabilitado' (script de remediación y Azure Policy de Microsoft).
+
+    La exposición del contenedor no está confirmada: HIGH, no CRITICAL.
+    """
     storage = FakeStorage()
     client = storage.add(
         SUB_A,
@@ -151,10 +154,25 @@ def test_unset_allow_blob_public_access_counts_as_allowed():
 
     assert [(f.id, f.severity.value) for f in findings] == [
         (f"azure-account-public-{SUB_A}-legada", "HIGH"),
-        (f"azure-container-public-{SUB_A}-legada-publico", "CRITICAL"),
+        (f"azure-container-public-{SUB_A}-legada-publico", "HIGH"),
     ]
-    assert "sin definir" in findings[0].description
+    assert "no deshabilita explícitamente" in findings[0].description
+    assert "no está confirmada" in findings[1].description
     client.blob_containers.list.assert_called_once()
+
+
+def test_file_storage_account_containers_are_not_listed():
+    """Las cuentas FileStorage no tienen servicio de blobs."""
+    files = account("ficheros")
+    files.kind = "FileStorage"
+    storage = FakeStorage()
+    client = storage.add(SUB_A, [files])
+
+    auditor = make_auditor(storage)
+
+    assert [f.id for f in auditor.audit()] == [f"azure-account-public-{SUB_A}-ficheros"]
+    assert auditor.errors == []
+    client.blob_containers.list.assert_not_called()
 
 
 def test_public_container_in_account_that_disallows_it_is_not_reported():

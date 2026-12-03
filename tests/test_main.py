@@ -297,11 +297,8 @@ def test_partial_errors_keep_fail_on_severity_exit_code(tmp_path):
 
 
 def test_fail_on_errors_exits_two_with_partial_errors(tmp_path, caplog):
-    with patch(
-        "main.run_audits",
-        return_value=outcome([make_finding(Severity.CRITICAL)], [PARTIAL]),
-    ):
-        args = ["--format", "json", "--fail-on-errors", "--fail-on-severity", "CRITICAL"]
+    with patch("main.run_audits", return_value=outcome([], [PARTIAL])):
+        args = ["--format", "json", "--fail-on-errors"]
         assert main.main([*args, "--output-dir", str(tmp_path)]) == 2
 
     assert "1 errores parciales" in caplog.text
@@ -316,6 +313,16 @@ def test_fail_on_errors_without_errors_keeps_exit_code(tmp_path, findings, expec
     with patch("main.run_audits", return_value=outcome(findings, [])):
         args = ["--format", "csv", "--fail-on-errors", "--fail-on-severity", "CRITICAL"]
         assert main.main([*args, "--output-dir", str(tmp_path)]) == expected
+
+
+def test_fail_on_severity_takes_precedence_over_fail_on_errors(tmp_path):
+    """Un CRITICAL real (1) no queda oculto tras un error parcial (2)."""
+    with patch(
+        "main.run_audits",
+        return_value=outcome([make_finding(Severity.CRITICAL)], [PARTIAL]),
+    ):
+        args = ["--format", "csv", "--fail-on-errors", "--fail-on-severity", "CRITICAL"]
+        assert main.main([*args, "--output-dir", str(tmp_path)]) == 1
 
 
 def test_all_checks_failed_exits_two_and_still_writes_reports(tmp_path, caplog):

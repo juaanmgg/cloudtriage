@@ -45,10 +45,10 @@ jobs:
           # escaneo de EC2 recorre todas las regiones habilitadas.
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
 
-      # Código 1 si hay hallazgos CRITICAL (el job falla a propósito) y 2 si
-      # hubo un error de configuración/credenciales o algún recurso, región o
-      # check no se pudo auditar (--fail-on-errors): sin permisos no hay
-      # auditoría, y eso tiene que verse.
+      # Código 1 si hay hallazgos CRITICAL (el job falla a propósito; tiene
+      # prioridad) y 2 si hubo un error de configuración/credenciales o algún
+      # recurso, región o check no se pudo auditar (--fail-on-errors): sin
+      # permisos no hay auditoría, y eso tiene que verse.
       - name: Run CSPM auditor
         run: >-
           python main.py --output-dir reportes

@@ -343,13 +343,17 @@ def _run(args: argparse.Namespace) -> int:
             "(revisa la sección de errores de los reportes)."
         )
         return 2
+    # Precedencia: una exposición real (1) pesa más que una auditoría
+    # incompleta (2 con --fail-on-errors); ambas hacen fallar el job.
+    if should_fail:
+        return 1
     if args.fail_on_errors and outcome.errors:
         LOGGER.error(
             "La auditoría no es completa: %d errores parciales (--fail-on-errors).",
             len(outcome.errors),
         )
         return 2
-    return 1 if should_fail else 0
+    return 0
 
 
 if __name__ == "__main__":

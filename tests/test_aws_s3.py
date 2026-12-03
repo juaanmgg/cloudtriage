@@ -213,19 +213,28 @@ def test_partial_pab_without_public_policy_is_medium(fake_session):
     assert finding.severity.value == "MEDIUM"
 
 
-def test_public_policy_with_restrict_public_buckets_is_not_critical(fake_session):
-    """RestrictPublicBuckets limita la política pública a la propia cuenta."""
+@pytest.mark.parametrize("level", ["account", "bucket"])
+def test_public_policy_with_restrict_public_buckets_is_not_critical(fake_session, level):
+    """RestrictPublicBuckets (de la cuenta o del bucket) limita la política pública."""
+    restrict = {**NONE, "RestrictPublicBuckets": True}
     setup_s3(
         fake_session,
-        account_block={**NONE, "RestrictPublicBuckets": True},
-        buckets=[{"name": "web", "region": "us-east-1", "block": None, "public": True}],
+        account_block=restrict if level == "account" else None,
+        buckets=[
+            {
+                "name": "web",
+                "region": "us-east-1",
+                "block": restrict if level == "bucket" else None,
+                "public": True,
+            }
+        ],
     )
 
     _, [finding] = run(fake_session)
 
     assert finding.severity.value == "MEDIUM"
     assert finding.id == "aws-s3-public-access-block-web"
-    fake_session.client("s3", "us-east-1").get_bucket_policy_status.assert_not_called()
+    assert "Su política es pública" in finding.description
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +298,23 @@ def test_bucket_access_denied_is_partial_error(fake_session, where):
     assert [f.id for f in findings] == ["aws-s3-public-policy-ok"]
     assert [(e.check, e.resource) for e in auditor.errors] == [("public-s3", "denegado")]
     assert "AccessDenied" in auditor.errors[0].message
+
+
+def test_some_buckets_failing_does_not_fail_the_check(fake_session):
+    setup_s3(
+        fake_session,
+        buckets=[
+            {"name": "a", "region": "us-east-1", "block": client_error("AccessDenied")},
+            {"name": "b", "region": "us-east-1", "block": None, "public": False},
+        ],
+    )
+
+    auditor = AWSSecurityAuditor(session=fake_session)
+    findings = list(auditor.run_check("public-s3", auditor.check_public_s3_buckets))
+
+    assert [f.id for f in findings] == ["aws-s3-public-access-block-b"]
+    assert auditor.checks_failed == []
+    assert [e.resource for e in auditor.errors] == ["a"]
 
 
 def test_every_bucket_failing_fails_the_check(fake_session):

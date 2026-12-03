@@ -18,8 +18,10 @@ Una herramienta CLI de auditoría de seguridad automatizada diseñada para ident
 | AWS | `open-rdp` | CRITICAL | Ídem para el puerto 3389 (RDP). |
 | AWS | `s3-public-policy` | CRITICAL | Bucket público por su política (`GetBucketPolicyStatus`), salvo que `RestrictPublicBuckets` esté activo en la cuenta o en el bucket: en ese caso la política solo da acceso a la propia cuenta y el bucket se reporta como `s3-public-access-block`. |
 | AWS | `s3-public-access-block` | MEDIUM | Bucket sin Block Public Access efectivo (cuenta + bucket) aunque no sea público. Si la cuenta tiene las 4 opciones activadas no se reporta ningún bucket. |
-| Azure | `account-public` | HIGH | Storage Account que permite el acceso anónimo a blobs: `allowBlobPublicAccess` a `true` o sin definir (Azure lo interpreta como `true`). |
-| Azure | `container-public` | CRITICAL | Contenedor con acceso público `Blob` o `Container` en una cuenta que lo permite. Si la cuenta tiene `allowBlobPublicAccess = false`, el contenedor no está expuesto y no se reporta. |
+| Azure | `account-public` | HIGH | Storage Account que no deshabilita el acceso anónimo a blobs: `allowBlobPublicAccess` a `true` o sin definir (el script de remediación y la Azure Policy de Microsoft tratan el valor sin definir como no conforme). |
+| Azure | `container-public` | CRITICAL / HIGH | Contenedor con acceso público `Blob` o `Container`. CRITICAL si la cuenta lo permite explícitamente (`true`); HIGH si está sin definir (exposición no confirmada). Con `allowBlobPublicAccess = false` el contenedor no está expuesto y no se reporta. |
+
+> El contenedor `$web` del sitio web estático es siempre público por diseño, aunque la cuenta tenga `allowBlobPublicAccess = false`, y no lo evalúa este check.
 
 Además:
 
@@ -129,6 +131,9 @@ se muestra un aviso y se eliminarán en una versión futura.
   errores parciales, el código lo deciden los hallazgos, salvo con
   `--fail-on-errors`, que devuelve 2. Úsalo en auditorías programadas para que
   una falta de permisos no pase desapercibida.
+
+Si se cumplen a la vez el umbral de `--fail-on-severity` y `--fail-on-errors`,
+gana el `1`: una exposición real no queda oculta tras un error de permisos.
 
 ## 📄 Formato de los reportes
 
