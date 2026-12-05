@@ -1,11 +1,11 @@
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# Fuente Unicode para el reporte PDF (python:3.10-slim no trae ninguna).
+# Fuente Unicode para el reporte PDF (python:3.11-slim no trae ninguna).
 # El test -f hace fallar el build si cambia la ruta que busca PDFReporter.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-dejavu-core \

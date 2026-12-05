@@ -1,5 +1,4 @@
-# Configuración mínima de Ruff. El proyecto se ejecuta en Python 3.10
-# (imagen Docker python:3.10-slim): sin esto Ruff asume 3.11 y propone
-# cambios (p. ej. datetime.UTC) que rompen la ejecución en 3.10.
-target-version = "py310"
+# Configuración mínima de Ruff. El proyecto soporta Python 3.11+
+# (imagen Docker python:3.11-slim): Ruff no debe proponer sintaxis más nueva.
+target-version = "py311"
 extend-exclude = [".venv", "venv"]

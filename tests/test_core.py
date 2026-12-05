@@ -2,7 +2,7 @@
 
 import dataclasses
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -32,7 +32,7 @@ def finding(finding_id: str) -> Finding:
         resource="res",
         severity=Severity.LOW,
         description="desc",
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
     )
 
 

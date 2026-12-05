@@ -12,7 +12,7 @@ import logging
 import re
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -274,7 +274,7 @@ class AzureSecurityAuditor(BaseAuditor):
                 else "La cuenta de almacenamiento no deshabilita explícitamente el "
                 "acceso público anónimo a blobs (allowBlobPublicAccess sin definir)."
             ),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
             remediation=(
                 "Deshabilita 'Allow Blob anonymous access' en la cuenta de "
                 "almacenamiento (allowBlobPublicAccess = false)."
@@ -306,6 +306,6 @@ class AzureSecurityAuditor(BaseAuditor):
             ),
             severity=Severity.CRITICAL if explicit else Severity.HIGH,
             description=description,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
             remediation="Cambia el nivel de acceso público del contenedor a 'Private'.",
         )

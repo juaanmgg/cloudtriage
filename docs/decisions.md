@@ -5,6 +5,7 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | Versión mínima: Python 3.11 (antes 3.10). | Python 3.10 llegó al final de su vida en octubre de 2026 y dependencias como `fpdf2`, `fonttools` y `pycparser` ya lo han abandonado. Mantenerlo obligaría a congelar versiones con `ignore` en Dependabot. |
 | 2026-12 | El roadmap y las decisiones viven en el repo (`docs/`), no en un proyecto de Claude. | El roadmap anterior se perdió al borrar el proyecto donde estaba. El repo es lo único que perdura. |
 | 2026-12 | Flujo de trabajo: una tarea = una rama = un PR, con CI obligatorio; el merge lo hace Juan. | Sustituye al flujo de copiar prompts entre un Claude «arquitecto» y otro «ejecutor»: el mismo Claude que lee el código planifica, implementa y abre el PR, y los tests deciden. |
 | 2026-12 | Público objetivo (propuesto): equipos pequeños en AWS/Azure sin especialista en seguridad, y consultores que les auditan. | Prowler y ScoutSuite ya cubren al experto con cientos de checks. Aquí competimos con pocos checks de alto impacto, cero ruido y reportes que entiende alguien que no es de seguridad. |

@@ -1,7 +1,7 @@
 # CLAUDE.md — cspm-ligero-aws
 
 CSPM ligero de línea de comandos: audita malas configuraciones de seguridad en **AWS** y
-**Azure** (solo lectura) y genera reportes CSV, JSON y PDF. Python 3.10+, licencia MIT.
+**Azure** (solo lectura) y genera reportes CSV, JSON y PDF. Python 3.11+, licencia MIT.
 Para quién: equipos pequeños sin especialista en seguridad y los consultores que les auditan.
 Roadmap en `docs/roadmap.md`; decisiones tomadas (con su porqué) en `docs/decisions.md`.
 
@@ -9,14 +9,14 @@ Roadmap en `docs/roadmap.md`; decisiones tomadas (con su porqué) en `docs/decis
 
 ```bash
 pip install -r requirements-dev.txt      # incluye las dependencias de ejecución
-ruff check .                              # lint (target py310)
+ruff check .                              # lint (target py311)
 mypy .                                    # strict; excluye tests/
 pytest --cov=. --cov-fail-under=85        # el CI exige ≥85 % de cobertura
 python main.py --provider all --dry-run   # valida credenciales sin auditar
 ```
 
 Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) deben pasar.
-Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.10 y 3.12.
+Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.
 
 ## Cómo trabajar
 - **Ramas y PRs.** Nunca commits directos a `main`. Una rama por tarea (`tipo/descripcion-corta`)

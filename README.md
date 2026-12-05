@@ -33,7 +33,7 @@ Además:
 
 ## 🚀 Requisitos Previos
 
-- Python 3.10+
+- Python 3.11+
 - Credenciales de AWS (`aws configure`, variables de entorno, SSO, rol...) y/o de
   Azure (`az login`, variables de entorno o identidad administrada).
 
@@ -226,7 +226,7 @@ con `CSPM_PDF_FONT=/ruta/a/fuente.ttf`.
 ## ⚙️ GitHub Actions
 
 - **`ci.yml`** (en cada push y pull request): instala `requirements-dev.txt` y ejecuta
-  `ruff`, `mypy` y `pytest` con cobertura mínima del 85 % en Python 3.10 y 3.12.
+  `ruff`, `mypy` y `pytest` con cobertura mínima del 85 % en Python 3.11 y 3.12.
   No usa credenciales: los tests trabajan con mocks, `Stubber` y `moto`.
 - **`aws-audit.yml`** (los lunes a las 06:17 UTC y manualmente con *Run workflow*):
   audita la cuenta de AWS, sube `reportes/` (CSV, JSON y PDF) como artefacto aunque

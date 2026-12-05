@@ -1,6 +1,6 @@
 import csv
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import ClassVar
 from unittest.mock import patch
 
@@ -18,7 +18,7 @@ from core.models import (
 )
 from reporters import CSVReporter, JSONReporter, PDFReporter
 
-GENERATED_AT = datetime(2026, 11, 13, 8, 30, tzinfo=timezone.utc)
+GENERATED_AT = datetime(2026, 11, 13, 8, 30, tzinfo=UTC)
 
 
 def sample_findings() -> tuple[Finding, ...]:
@@ -30,7 +30,7 @@ def sample_findings() -> tuple[Finding, ...]:
             resource="Usuario: ágil",
             severity=Severity.HIGH,
             description="Descripción con tilde",
-            timestamp=datetime(2026, 11, 13, tzinfo=timezone.utc),
+            timestamp=datetime(2026, 11, 13, tzinfo=UTC),
             remediation="Activa MFA",
         ),
     )

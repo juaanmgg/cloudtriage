@@ -6,7 +6,7 @@ import os
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from azure_auditor import AzureSecurityAuditor
@@ -320,7 +320,7 @@ def _run(args: argparse.Namespace) -> int:
     report = ScanReport(
         metadata=ScanMetadata(
             tool_version=__version__,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             providers=tuple(outcome.providers),
             regions=tuple(outcome.regions),
             azure_subscriptions=tuple(outcome.azure_subscriptions),
