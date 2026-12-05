@@ -34,6 +34,8 @@ Como mínimo:
 6. Fallo total → check en `checks_failed`.
 7. Error de autenticación (`ExpiredToken`) → aborta con `AuthenticationError`.
 Usa `FakeSession` para la lógica y `moto` cuando quieras validar la forma real de la respuesta del SDK. Nunca uses un `sleep` real.
+Ojo con los valores por defecto de `moto`: no siempre coinciden con AWS (por ejemplo, una trail de CloudTrail nueva no tiene selectores de eventos en `moto` y en AWS sí). Fija explícitamente en el test lo que el check evalúa.
+Un check de cuenta (no de recurso) usa el id de cuenta como `resource-id`: `aws-<check-id>-<account-id>`.
 
 ## 4. Documentación
 - README: fila en la tabla de checks (proveedor, id, severidad, qué detecta) y acciones nuevas en la tabla de permisos mínimos.

@@ -53,6 +53,21 @@ def quiet_account(fake_session, regions=("us-east-1",)):
             "RestrictPublicBuckets": True,
         }
     }
+    cloudtrail = fake_session.client("cloudtrail", "us-east-1")
+    cloudtrail.describe_trails.return_value = {
+        "trailList": [
+            {
+                "Name": "org",
+                "TrailARN": "arn:aws:cloudtrail:us-east-1:123456789012:trail/org",
+                "HomeRegion": "us-east-1",
+                "IsMultiRegionTrail": True,
+            }
+        ]
+    }
+    cloudtrail.get_trail_status.return_value = {"IsLogging": True}
+    cloudtrail.get_event_selectors.return_value = {
+        "EventSelectors": [{"ReadWriteType": "All", "IncludeManagementEvents": True}]
+    }
     return iam
 
 
@@ -68,7 +83,12 @@ def test_clean_account_returns_no_findings_nor_errors(fake_session):
 
     assert list(auditor.audit()) == []
     assert auditor.errors == []
-    assert auditor.checks_run == ["iam-mfa", "open-ports", "public-s3"]
+    assert auditor.checks_run == [
+        "iam-mfa",
+        "open-ports",
+        "public-s3",
+        "cloudtrail-disabled",
+    ]
     assert auditor.all_checks_failed is False
 
 
@@ -98,6 +118,7 @@ def test_every_check_failing_is_reported(fake_session):
     iam.generate_credential_report.side_effect = denied
     fake_session.client("ec2", "us-east-1").get_paginator.side_effect = denied
     fake_session.client("s3", "us-east-1").get_paginator.side_effect = denied
+    fake_session.client("cloudtrail", "us-east-1").describe_trails.side_effect = denied
     fake_session.client("s3control", "us-east-1").get_public_access_block.side_effect = (
         client_error("NoSuchPublicAccessBlockConfiguration")
     )
