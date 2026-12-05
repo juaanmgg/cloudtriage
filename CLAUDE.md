@@ -2,7 +2,8 @@
 
 CSPM ligero de línea de comandos: audita malas configuraciones de seguridad en **AWS** y
 **Azure** (solo lectura) y genera reportes CSV, JSON y PDF. Python 3.10+, licencia MIT.
-El roadmap vive en el proyecto de Claude «CSPM - Multi Cloud» (`claude/roadmap.md`).
+Para quién: equipos pequeños sin especialista en seguridad y los consultores que les auditan.
+Roadmap en `docs/roadmap.md`; decisiones tomadas (con su porqué) en `docs/decisions.md`.
 
 ## Comandos
 
@@ -17,6 +18,18 @@ python main.py --provider all --dry-run   # valida credenciales sin auditar
 Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) deben pasar.
 Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.10 y 3.12.
 
+## Cómo trabajar
+- **Ramas y PRs.** Nunca commits directos a `main`. Una rama por tarea (`tipo/descripcion-corta`)
+  y un PR por rama, con la plantilla de `.github/pull_request_template.md`. El merge lo hace Juan.
+- **Plan antes de código** si la tarea tiene decisiones de producto (check nuevo, severidad,
+  cambio de formato o de CLI): propón las opciones con una recomendación y espera respuesta.
+  Una tarea pequeña (bug, texto, test) va directa.
+- **Pregunta en vez de suponer** cuando dudes de una severidad, un falso positivo o un cambio incompatible.
+- **Definición de hecho:** ruff, mypy y pytest en verde; CHANGELOG actualizado si el cambio
+  es visible para el usuario; README actualizado si cambian checks, flags o permisos; PR abierto
+  con resumen en español; y `CLAUDE.md`, una skill o `docs/decisions.md` actualizados si
+  aprendiste algo o te corrigieron. Si hay que repetirle algo a Claude dos veces, falta una línea en algún fichero.
+
 ## Modelo de errores (no romperlo)
 - `AuthenticationError` y `ConfigurationError` **abortan** la ejecución (código de salida 2).
 - Si falla un recurso, una región o una suscripción, se llama a
@@ -28,7 +41,7 @@ Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.10 y 3.12.
 - Nunca captures `Exception` en un check para silenciarla.
 
 ## Convenciones de un check
-Para añadir uno, usa la skill `cspm-nuevo-check` si está disponible.
+Para añadir uno, usa la skill `.claude/skills/cspm-nuevo-check`.
 - Se registra en `audit()` con `yield from self.run_check("<check>", self.check_xxx)`.
 - Es un generador de `Finding`. En AWS se construye con `self._finding(check_id, resource_id, ...)`.
 - Formato del id: `aws-<check-id>-<resource-id>` / `azure-<check-id>-<...>`.
