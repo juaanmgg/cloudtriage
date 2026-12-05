@@ -50,3 +50,52 @@ class Finding:
             "Riesgo": severity_labels[self.severity],
             "Descripción": self.description,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class ScanError:
+    """A non-fatal error: a resource, region or check that could not be audited."""
+
+    provider: CloudProvider
+    check: str
+    resource: str
+    message: str
+
+    def to_dict(self) -> dict[str, str]:
+        """Return a JSON-serialisable representation."""
+        return {
+            "provider": self.provider.value,
+            "check": self.check,
+            "resource": self.resource,
+            "message": self.message,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScanMetadata:
+    """Context of a scan, written in the report headers."""
+
+    tool_version: str
+    generated_at: datetime
+    providers: tuple[CloudProvider, ...] = ()
+    regions: tuple[str, ...] = ()
+    azure_subscriptions: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, object]:
+        """Return a JSON-serialisable representation."""
+        return {
+            "tool_version": self.tool_version,
+            "generated_at": self.generated_at.isoformat(),
+            "providers": [provider.value for provider in self.providers],
+            "regions": list(self.regions),
+            "azure_subscriptions": list(self.azure_subscriptions),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScanReport:
+    """Everything a reporter needs: findings, partial errors and metadata."""
+
+    metadata: ScanMetadata
+    findings: tuple[Finding, ...] = ()
+    errors: tuple[ScanError, ...] = ()

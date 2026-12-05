@@ -1,18 +1,34 @@
 """AWS security posture auditor."""
 
-from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+import csv
+import io
 import logging
 import os
+import re
+import threading
+import time
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError, NoCredentialsError
+from botocore.exceptions import (
+    BotoCoreError,
+    ClientError,
+    NoCredentialsError,
+    PartialCredentialsError,
+)
 
 from core.base import BaseAuditor
-from core.exceptions import AuthenticationError, ResourceAccessError
+from core.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    CSPMError,
+    ResourceAccessError,
+)
 from core.models import CloudProvider, Finding, Severity
 
 LOGGER = logging.getLogger(__name__)
@@ -21,44 +37,220 @@ AWS_CLIENT_CONFIG = Config(
     read_timeout=10,
     retries={"max_attempts": 3, "mode": "adaptive"},
 )
+# Códigos de error que indican credenciales inválidas o caducadas en cualquier
+# servicio: abortan la auditoría en lugar de registrarse como error parcial.
+AWS_AUTH_ERROR_CODES = frozenset(
+    {
+        "ExpiredToken",
+        "ExpiredTokenException",
+        "InvalidAccessKeyId",
+        "InvalidClientTokenId",
+        "SignatureDoesNotMatch",
+        "UnrecognizedClientException",
+    }
+)
+
+
+DEFAULT_REGION = "us-east-1"
+MAX_WORKERS = 10
+# Formato de un código de región de AWS: eu-west-1, us-gov-west-1, ap-southeast-4...
+REGION_PATTERN = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d+$")
+
+
+@dataclass(frozen=True)
+class SensitivePort:
+    """A port that must never be reachable from the whole Internet."""
+
+    port: int
+    check_id: str
+    label: str
+
+
+SENSITIVE_PORTS = (
+    SensitivePort(22, "open-ssh", "SSH"),
+    SensitivePort(3389, "open-rdp", "RDP"),
+)
+WORLD_IPV4 = "0.0.0.0/0"
+WORLD_IPV6 = "::/0"
+# Protocolos sin puertos: su FromPort/ToPort son tipo/código ICMP.
+PORTLESS_PROTOCOLS = frozenset({"icmp", "icmpv6", "1", "58"})
+
+
+CHECK_IAM = "iam-mfa"
+ROOT_ACCOUNT_USER = "<root_account>"
+CREDENTIAL_REPORT_TIMEOUT_SECONDS = 60.0
+CREDENTIAL_REPORT_POLL_SECONDS = 2.0
+CHECK_S3 = "public-s3"
+NO_PUBLIC_ACCESS_BLOCK = "NoSuchPublicAccessBlockConfiguration"
+PUBLIC_ACCESS_BLOCK_OPTIONS = (
+    "BlockPublicAcls",
+    "IgnorePublicAcls",
+    "BlockPublicPolicy",
+    "RestrictPublicBuckets",
+)
+
+
+def effective_public_access_block(
+    account: dict[str, bool], bucket: dict[str, bool]
+) -> dict[str, bool]:
+    """Combine account and bucket PAB: each option applies if either sets it."""
+    return {
+        option: bool(account.get(option)) or bool(bucket.get(option))
+        for option in PUBLIC_ACCESS_BLOCK_OPTIONS
+    }
+
+
+def is_fully_blocked(configuration: dict[str, bool]) -> bool:
+    """True when the 4 Block Public Access options are enabled."""
+    return all(
+        bool(configuration.get(option)) for option in PUBLIC_ACCESS_BLOCK_OPTIONS
+    )
+
+
+def bucket_region_from_location(location_constraint: str | None) -> str:
+    """Translate GetBucketLocation's LocationConstraint into a region code."""
+    if not location_constraint:
+        return "us-east-1"
+    if location_constraint == "EU":
+        return "eu-west-1"
+    return location_constraint
+
+
+def account_from_arn(arn: str) -> str:
+    """Return the account id of an ARN (``arn:aws:iam::123456789012:root``)."""
+    parts = arn.split(":")
+    return parts[4] if len(parts) > 4 and parts[4] else "desconocida"
+
+
+def error_code(error: ClientError) -> str:
+    """Return the AWS error code of a ClientError."""
+    return str(error.response.get("Error", {}).get("Code", ""))
+
+
+def parse_regions(value: str | None) -> list[str] | None:
+    """Parse ``--regions eu-west-1,us-east-1``; ``None`` means every region.
+
+    Raises ConfigurationError for empty lists or malformed region codes.
+    """
+    if value is None:
+        return None
+    regions = list(dict.fromkeys(part.strip() for part in value.split(",")))
+    regions = [region for region in regions if region]
+    if not regions:
+        raise ConfigurationError("--regions no puede estar vacío.")
+    invalid = [region for region in regions if not REGION_PATTERN.match(region)]
+    if invalid:
+        raise ConfigurationError(
+            f"Regiones de AWS con formato inválido: {', '.join(invalid)}. "
+            "Ejemplo válido: --regions eu-west-1,us-east-1"
+        )
+    return regions
+
+
+def rule_exposes_port(rule: dict[str, Any], port: int) -> bool:
+    """True if an ingress rule opens ``port`` to 0.0.0.0/0 or ::/0."""
+    protocol = str(rule.get("IpProtocol", ""))
+    if protocol == "-1":
+        port_open = True
+    elif protocol in PORTLESS_PROTOCOLS:
+        port_open = False
+    else:
+        from_port = rule.get("FromPort")
+        to_port = rule.get("ToPort")
+        port_open = (
+            isinstance(from_port, int)
+            and isinstance(to_port, int)
+            and from_port <= port <= to_port
+        )
+    if not port_open:
+        return False
+    return any(
+        ip_range.get("CidrIp") == WORLD_IPV4 for ip_range in rule.get("IpRanges", [])
+    ) or any(
+        ip_range.get("CidrIpv6") == WORLD_IPV6
+        for ip_range in rule.get("Ipv6Ranges", [])
+    )
 
 
 class AWSSecurityAuditor(BaseAuditor):
     """Audit IAM, EC2 security groups and S3 public access settings."""
 
+    provider = CloudProvider.AWS
+
     def __init__(
         self,
         session: Any | None = None,
-        iam_client: Any | None = None,
-        ec2_client: Any | None = None,
-        s3_client: Any | None = None,
+        regions: Sequence[str] | None = None,
     ) -> None:
-        region_name = os.getenv("AWS_DEFAULT_REGION", "us-east-1")
-        self._session = session if session is not None else boto3
-        self.iam_client = iam_client or self._client("iam", region_name)
-        self.ec2_client = ec2_client or self._client("ec2", region_name)
-        self.s3_client = s3_client or self._client("s3", region_name)
+        """Create the auditor.
 
-    def _client(self, service_name: str, region_name: str) -> Any:
-        return self._session.client(
-            service_name,
-            region_name=region_name,
-            config=AWS_CLIENT_CONFIG,
-        )
+        ``session`` is a ``boto3.session.Session`` (the default session is used
+        when omitted). ``regions`` restricts the regional checks (EC2); when
+        omitted every region enabled in the account is audited.
+        """
+        super().__init__()
+        self.default_region = os.getenv("AWS_DEFAULT_REGION") or DEFAULT_REGION
+        self.requested_regions = list(regions) if regions else None
+        self.regions: list[str] = []
+        self._session = session if session is not None else boto3
+        self._clients: dict[tuple[str, str], Any] = {}
+        self._clients_lock = threading.Lock()
+        # Inyectables para que los tests no esperen de verdad.
+        self.sleep = time.sleep
+        self.monotonic = time.monotonic
+        self.iam_client = self._client("iam")
+        self.ec2_client = self._client("ec2")
+        self.s3_client = self._client("s3")
+
+    def _client(self, service_name: str, region_name: str | None = None) -> Any:
+        """Return a cached client; creation is serialised (not thread-safe)."""
+        region = region_name or self.default_region
+        with self._clients_lock:
+            key = (service_name, region)
+            if key not in self._clients:
+                try:
+                    self._clients[key] = self._session.client(
+                        service_name,
+                        region_name=region,
+                        config=AWS_CLIENT_CONFIG,
+                    )
+                except BotoCoreError as error:
+                    # p. ej. ProfileNotFound: AWS_PROFILE apunta a un perfil
+                    # inexistente. Es configuración, no un fallo de un recurso.
+                    raise ConfigurationError(
+                        f"Configuración de AWS inválida: {error}"
+                    ) from error
+            return self._clients[key]
 
     def audit(self) -> Iterator[Finding]:
-        """Yield findings from all AWS checks."""
-        yield from self.check_iam_mfa()
-        yield from self.check_open_ssh()
-        yield from self.check_public_s3_buckets()
+        """Yield findings from all AWS checks.
+
+        A failing check is recorded in :attr:`errors` and the next one runs.
+        """
+        self.regions = self.resolve_regions()
+        yield from self.run_check(CHECK_IAM, self.check_iam_mfa)
+        yield from self.run_check("open-ports", self.check_open_ports)
+        yield from self.run_check(CHECK_S3, self.check_public_s3_buckets)
+
+    def translate_error(self, error: Exception) -> CSPMError | None:
+        """Map botocore exceptions to domain exceptions."""
+        if isinstance(error, (NoCredentialsError, PartialCredentialsError)):
+            return AuthenticationError("No se encontraron credenciales de AWS.")
+        if isinstance(error, ClientError):
+            code = error_code(error)
+            if code in AWS_AUTH_ERROR_CODES:
+                return AuthenticationError(
+                    f"Credenciales de AWS inválidas o caducadas: {error}"
+                )
+            return ResourceAccessError(str(error))
+        if isinstance(error, BotoCoreError):
+            return ResourceAccessError(str(error))
+        return None
 
     def check_credentials(self) -> None:
         """Validate AWS credentials without auditing cloud resources."""
         try:
-            self._client(
-                "sts",
-                os.getenv("AWS_DEFAULT_REGION", "us-east-1"),
-            ).get_caller_identity()
+            self._client("sts").get_caller_identity()
         except NoCredentialsError as error:
             raise AuthenticationError(
                 "No se encontraron credenciales de AWS."
@@ -67,141 +259,302 @@ class AWSSecurityAuditor(BaseAuditor):
             raise AuthenticationError(
                 f"No se pudieron validar las credenciales de AWS: {error}"
             ) from error
+        except BotoCoreError as error:
+            raise ResourceAccessError(
+                f"No se pudo contactar con AWS para validar las credenciales: {error}"
+            ) from error
 
     def check_iam_mfa(self) -> Iterator[Finding]:
-        """Yield IAM users without an MFA device using concurrent checks."""
-        LOGGER.info("Auditando usuarios IAM (MFA)...")
-        try:
-            paginator = self.iam_client.get_paginator("list_users")
-            users = [
-                user
-                for page in paginator.paginate()
-                for user in page["Users"]
-            ]
-            with ThreadPoolExecutor(max_workers=10) as executor:
-                findings = executor.map(self._check_user_mfa, users)
-                for finding in findings:
-                    if finding is not None:
-                        yield finding
-        except NoCredentialsError as error:
-            raise AuthenticationError(
-                "No se encontraron credenciales de AWS."
-            ) from error
-        except ClientError as error:
-            raise ResourceAccessError(f"Error leyendo IAM: {error}") from error
+        """Yield console users and the root account without MFA.
 
-    def _check_user_mfa(self, user: dict[str, Any]) -> Finding | None:
-        username = user["UserName"]
-        if self.iam_client.list_mfa_devices(UserName=username)["MFADevices"]:
-            return None
-        return self._finding(
-            "iam-mfa",
-            username,
-            Severity.HIGH,
-            "IAM",
-            f"Usuario IAM: {username}",
-            "El usuario no tiene Autenticación Multifactor (MFA) habilitada.",
-            "Habilita MFA para el usuario IAM.",
+        Uses the IAM credential report: a user that only has access keys
+        (``password_enabled == false``) is not reported.
+        """
+        LOGGER.info("Auditando MFA de IAM (credential report)...")
+        for row in self.credential_report():
+            user = row.get("user", "")
+            mfa_active = row.get("mfa_active", "").lower() == "true"
+            if mfa_active:
+                continue
+            if user == ROOT_ACCOUNT_USER:
+                account_id = account_from_arn(row.get("arn", ""))
+                yield self._finding(
+                    "root-mfa",
+                    account_id,
+                    Severity.CRITICAL,
+                    "IAM",
+                    f"Cuenta raíz: {account_id}",
+                    "La cuenta raíz no tiene Autenticación Multifactor (MFA) "
+                    "habilitada.",
+                    "Activa MFA (preferiblemente hardware o passkey) en el usuario "
+                    "raíz y evita usarlo en el día a día.",
+                )
+            elif row.get("password_enabled", "").lower() == "true":
+                yield self._finding(
+                    CHECK_IAM,
+                    user,
+                    Severity.HIGH,
+                    "IAM",
+                    f"Usuario IAM: {user}",
+                    "El usuario no tiene Autenticación Multifactor (MFA) habilitada.",
+                    "Habilita MFA para el usuario IAM.",
+                )
+
+    def credential_report(self) -> list[dict[str, str]]:
+        """Generate the IAM credential report, wait until COMPLETE and parse it."""
+        deadline = self.monotonic() + CREDENTIAL_REPORT_TIMEOUT_SECONDS
+        while True:
+            state = self.iam_client.generate_credential_report().get("State")
+            if state == "COMPLETE":
+                break
+            if self.monotonic() >= deadline:
+                raise ResourceAccessError(
+                    "El credential report de IAM no se completó en "
+                    f"{CREDENTIAL_REPORT_TIMEOUT_SECONDS:.0f} s (estado: {state})."
+                )
+            LOGGER.debug("Credential report en estado %s; esperando...", state)
+            self.sleep(CREDENTIAL_REPORT_POLL_SECONDS)
+        content = self.iam_client.get_credential_report()["Content"]
+        text = content.decode("utf-8") if isinstance(content, bytes) else str(content)
+        return list(csv.DictReader(io.StringIO(text)))
+
+    def resolve_regions(self) -> list[str]:
+        """Return the regions to audit: enabled regions, optionally filtered.
+
+        ``describe_regions`` without ``AllRegions`` only returns regions that
+        are enabled for the account (opt-in regions included once enabled).
+        """
+        try:
+            response = self.ec2_client.describe_regions()
+        except (ClientError, BotoCoreError) as error:
+            fallback = self.requested_regions or [self.default_region]
+            self.handle_resource_error(
+                "open-ports",
+                "describe_regions",
+                error,
+            )
+            LOGGER.warning(
+                "No se pudieron listar las regiones; se auditan: %s",
+                ", ".join(fallback),
+            )
+            return fallback
+        enabled = sorted(region["RegionName"] for region in response["Regions"])
+        if self.requested_regions is None:
+            return enabled
+        not_enabled = [
+            region for region in self.requested_regions if region not in enabled
+        ]
+        if not_enabled:
+            raise ConfigurationError(
+                "Regiones inexistentes o no habilitadas en la cuenta: "
+                f"{', '.join(not_enabled)}. Habilitadas: {', '.join(enabled)}."
+            )
+        return list(self.requested_regions)
+
+    def check_open_ports(self) -> Iterator[Finding]:
+        """Yield security groups exposing SSH or RDP to the Internet.
+
+        Regions are audited in parallel. A region that fails (for example
+        ``UnauthorizedOperation`` or ``AuthFailure``) is recorded as a partial
+        error and the remaining regions are still audited.
+        """
+        if not self.regions:
+            self.regions = self.resolve_regions()
+        regions = self.regions
+        LOGGER.info(
+            "Auditando Security Groups (puertos %s) en %d regiones...",
+            ", ".join(str(spec.port) for spec in SENSITIVE_PORTS),
+            len(regions),
         )
+        # Los clientes se crean en este hilo; usarlos desde varios es seguro.
+        clients = {region: self._client("ec2", region) for region in regions}
+        failed_regions = 0
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            futures = [
+                (region, executor.submit(self._audit_region_ports, region, client))
+                for region, client in clients.items()
+            ]
+            for region, future in futures:
+                try:
+                    yield from future.result()
+                except (ClientError, BotoCoreError) as error:
+                    failed_regions += 1
+                    self.handle_resource_error("open-ports", region, error)
+        if regions and failed_regions == len(regions):
+            raise ResourceAccessError("No se pudo auditar ninguna región de EC2.")
 
     def check_open_ssh(self) -> Iterator[Finding]:
-        """Yield security groups exposing SSH to the internet."""
-        LOGGER.info("Auditando Grupos de Seguridad (Puerto 22)...")
-        try:
-            paginator = self.ec2_client.get_paginator("describe_security_groups")
-            for page in paginator.paginate():
-                for security_group in page["SecurityGroups"]:
-                    for rule in security_group["IpPermissions"]:
-                        from_port = rule.get("FromPort")
-                        to_port = rule.get("ToPort")
-                        port_22_open = rule.get("IpProtocol") == "-1" or (
-                            isinstance(from_port, int)
-                            and isinstance(to_port, int)
-                            and from_port <= 22 <= to_port
-                        )
-                        if not port_22_open:
-                            continue
-                        exposed_to_ipv4 = any(
-                            ip_range.get("CidrIp") == "0.0.0.0/0"
-                            for ip_range in rule.get("IpRanges", [])
-                        )
-                        exposed_to_ipv6 = any(
-                            ip_range.get("CidrIpv6") == "::/0"
-                            for ip_range in rule.get("Ipv6Ranges", [])
-                        )
-                        if exposed_to_ipv4 or exposed_to_ipv6:
-                            group_id = security_group["GroupId"]
-                            yield self._finding(
-                                "open-ssh",
-                                group_id,
-                                Severity.CRITICAL,
-                                "EC2",
-                                f"Security Group: {security_group['GroupName']} ({group_id})",
-                                "El puerto 22 (SSH) está expuesto a todo Internet.",
-                                "Restringe el puerto 22 a redes de administración conocidas.",
-                            )
-        except NoCredentialsError as error:
-            raise AuthenticationError(
-                "No se encontraron credenciales de AWS."
-            ) from error
-        except ClientError as error:
-            raise ResourceAccessError(f"Error leyendo EC2: {error}") from error
+        """Backward-compatible alias of :meth:`check_open_ports`."""
+        return self.check_open_ports()
+
+    def _audit_region_ports(self, region: str, ec2_client: Any) -> list[Finding]:
+        findings: list[Finding] = []
+        paginator = ec2_client.get_paginator("describe_security_groups")
+        for page in paginator.paginate():
+            for security_group in page["SecurityGroups"]:
+                findings.extend(self._security_group_findings(region, security_group))
+        return findings
+
+    def _security_group_findings(
+        self, region: str, security_group: dict[str, Any]
+    ) -> Iterator[Finding]:
+        rules = security_group.get("IpPermissions", [])
+        group_id = security_group["GroupId"]
+        group_name = security_group.get("GroupName", group_id)
+        for spec in SENSITIVE_PORTS:
+            # Un único hallazgo por grupo y puerto aunque varias reglas lo abran.
+            if any(rule_exposes_port(rule, spec.port) for rule in rules):
+                yield self._finding(
+                    spec.check_id,
+                    f"{region}-{group_id}",
+                    Severity.CRITICAL,
+                    "EC2",
+                    f"Security Group: {group_name} ({group_id}) [{region}]",
+                    f"El puerto {spec.port} ({spec.label}) está expuesto a "
+                    "todo Internet.",
+                    f"Restringe el puerto {spec.port} a redes de administración "
+                    "conocidas o usa un bastión / Session Manager.",
+                )
 
     def check_public_s3_buckets(self) -> Iterator[Finding]:
-        """Yield bucket findings using concurrent public-access checks."""
-        LOGGER.info("Auditando Buckets S3 (Acceso Público)...")
-        try:
-            buckets = self.s3_client.list_buckets()["Buckets"]
-            with ThreadPoolExecutor(max_workers=10) as executor:
-                findings = executor.map(self._check_bucket_public_access, buckets)
-                for finding in findings:
-                    if finding is not None:
-                        yield finding
-        except NoCredentialsError as error:
-            raise AuthenticationError(
-                "No se encontraron credenciales de AWS."
-            ) from error
-        except ClientError as error:
-            raise ResourceAccessError(f"Error leyendo S3: {error}") from error
+        """Yield S3 buckets that are public or lack an effective Public Access Block.
 
-    def _check_bucket_public_access(self, bucket: dict[str, Any]) -> Finding | None:
+        Severity matrix:
+
+        * effective PAB (account OR bucket) with the 4 options -> no finding;
+        * bucket policy public (``PolicyStatus.IsPublic``) and no effective
+          ``RestrictPublicBuckets`` -> CRITICAL;
+        * otherwise -> MEDIUM (public access is not blocked). A public policy
+          with ``RestrictPublicBuckets`` only grants access to AWS service
+          principals and the owner account, so it is not exposed; the MEDIUM
+          finding says so, because disabling that option would expose it.
+
+        If every bucket fails, the check fails (``ResourceAccessError``).
+        """
+        LOGGER.info("Auditando Buckets S3 (Acceso Público)...")
+        account_block = self._account_public_access_block()
+        if account_block is not None and is_fully_blocked(account_block):
+            LOGGER.info(
+                "La cuenta tiene activado el Public Access Block completo: "
+                "ningún bucket puede ser público por ACL o política."
+            )
+            return
+        paginator = self.s3_client.get_paginator("list_buckets")
+        buckets = [
+            bucket for page in paginator.paginate() for bucket in page["Buckets"]
+        ]
+        failed = 0
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            for audited, finding in executor.map(
+                lambda bucket: self._check_bucket_public_access(
+                    bucket, account_block or {}
+                ),
+                buckets,
+            ):
+                if not audited:
+                    failed += 1
+                elif finding is not None:
+                    yield finding
+        if buckets and failed == len(buckets):
+            raise ResourceAccessError("No se pudo auditar ningún bucket de S3.")
+
+    def _account_public_access_block(self) -> dict[str, bool] | None:
+        """Account-level Public Access Block; ``None`` if it cannot be read."""
+        try:
+            account_id = str(self._client("sts").get_caller_identity()["Account"])
+        except (ClientError, BotoCoreError) as error:
+            self.handle_resource_error(CHECK_S3, "sts:GetCallerIdentity", error)
+            return None
+        try:
+            response = self._client("s3control").get_public_access_block(
+                AccountId=account_id
+            )
+        except ClientError as error:
+            if error_code(error) == NO_PUBLIC_ACCESS_BLOCK:
+                return {}
+            self.handle_resource_error(CHECK_S3, f"account/{account_id}", error)
+            return None
+        except BotoCoreError as error:
+            self.handle_resource_error(CHECK_S3, f"account/{account_id}", error)
+            return None
+        return dict(response["PublicAccessBlockConfiguration"])
+
+    def _bucket_region(self, bucket: dict[str, Any]) -> str:
+        region = bucket.get("BucketRegion")
+        if region:
+            return str(region)
+        location = self.s3_client.get_bucket_location(Bucket=bucket["Name"])
+        return bucket_region_from_location(location.get("LocationConstraint"))
+
+    def _check_bucket_public_access(
+        self, bucket: dict[str, Any], account_block: dict[str, bool]
+    ) -> tuple[bool, Finding | None]:
+        """Return ``(audited, finding)``; ``audited`` is False on a partial error."""
         bucket_name = bucket["Name"]
         try:
-            config = self.s3_client.get_public_access_block(Bucket=bucket_name)[
-                "PublicAccessBlockConfiguration"
-            ]
-            if all(config.values()):
-                return None
-            return self._finding(
-                "public-s3",
-                bucket_name,
-                Severity.HIGH,
-                "S3",
-                f"Bucket S3: {bucket_name}",
-                "El bucket no tiene bloqueado el acceso público en todas sus políticas.",
-                "Activa todas las opciones de bloqueo de acceso público del bucket.",
-            )
-        except NoCredentialsError as error:
-            raise AuthenticationError(
-                "No se encontraron credenciales de AWS."
-            ) from error
-        except ClientError as error:
-            if (
-                error.response["Error"]["Code"]
-                == "NoSuchPublicAccessBlockConfiguration"
-            ):
-                return self._finding(
-                    "public-s3",
+            region = self._bucket_region(bucket)
+            # Cliente de la región del bucket: evita redirecciones 301.
+            s3_client = self._client("s3", region)
+            bucket_block = self._bucket_public_access_block(s3_client, bucket_name)
+            effective = effective_public_access_block(account_block, bucket_block)
+            if is_fully_blocked(effective):
+                return True, None
+            policy_public = self._bucket_policy_is_public(s3_client, bucket_name)
+            if policy_public and not effective["RestrictPublicBuckets"]:
+                return True, self._finding(
+                    "s3-public-policy",
                     bucket_name,
                     Severity.CRITICAL,
                     "S3",
-                    f"Bucket S3: {bucket_name}",
-                    "El bucket NO tiene configurado ningún bloque de acceso público.",
-                    "Configura Public Access Block en el bucket S3.",
+                    f"Bucket S3: {bucket_name} [{region}]",
+                    "El bucket es público por su política (bucket policy).",
+                    "Elimina las sentencias con Principal \"*\" de la política o "
+                    "restríngelas con condiciones, y activa Block Public Access.",
                 )
-            raise ResourceAccessError(
-                f"Error leyendo el bucket S3 {bucket_name}: {error}"
-            ) from error
+            description = (
+                "El bucket no tiene bloqueado el acceso público (Block Public "
+                "Access incompleto en el bucket y en la cuenta)."
+            )
+            if policy_public:
+                description += (
+                    " Su política es pública: RestrictPublicBuckets impide hoy el "
+                    "acceso, pero si se desactiva el bucket quedará expuesto."
+                )
+            return True, self._finding(
+                "s3-public-access-block",
+                bucket_name,
+                Severity.MEDIUM,
+                "S3",
+                f"Bucket S3: {bucket_name} [{region}]",
+                description,
+                "Activa las 4 opciones de Block Public Access en la cuenta "
+                "o en el bucket.",
+            )
+        except (ClientError, BotoCoreError) as error:
+            self.handle_resource_error(CHECK_S3, bucket_name, error)
+            return False, None
+
+    @staticmethod
+    def _bucket_public_access_block(
+        s3_client: Any, bucket_name: str
+    ) -> dict[str, bool]:
+        try:
+            response = s3_client.get_public_access_block(Bucket=bucket_name)
+        except ClientError as error:
+            if error_code(error) == NO_PUBLIC_ACCESS_BLOCK:
+                return {}
+            raise
+        return dict(response["PublicAccessBlockConfiguration"])
+
+    @staticmethod
+    def _bucket_policy_is_public(s3_client: Any, bucket_name: str) -> bool:
+        try:
+            response = s3_client.get_bucket_policy_status(Bucket=bucket_name)
+        except ClientError as error:
+            if error_code(error) == "NoSuchBucketPolicy":
+                return False
+            raise
+        return bool(response.get("PolicyStatus", {}).get("IsPublic", False))
 
     @staticmethod
     def _finding(

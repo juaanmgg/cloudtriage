@@ -1,10 +1,9 @@
 """CSV report generation."""
 
 import csv
-from collections.abc import Sequence
 from pathlib import Path
 
-from core.models import Finding
+from core.models import Finding, ScanReport
 
 from .base import BaseReporter
 
@@ -21,19 +20,20 @@ FIELDS = [
 
 
 class CSVReporter(BaseReporter):
-    """Write findings as a typed, UTF-8 CSV document."""
+    """Write findings as a typed, UTF-8 CSV document.
 
-    def generate(
-        self,
-        findings: Sequence[Finding],
-        output_dir: Path,
-        timestamp: str,
-    ) -> Path:
-        report_path = output_dir / f"reporte_seguridad_{timestamp}.csv"
+    The CSV format only contains findings; partial scan errors are available in
+    the JSON and PDF reports.
+    """
+
+    extension = "csv"
+
+    def generate(self, report: ScanReport, output_dir: Path) -> Path:
+        report_path = self.report_path(report, output_dir)
         with report_path.open("w", newline="", encoding="utf-8") as report_file:
             writer = csv.DictWriter(report_file, fieldnames=FIELDS)
             writer.writeheader()
-            writer.writerows(self._row(finding) for finding in findings)
+            writer.writerows(self._row(finding) for finding in report.findings)
         return report_path
 
     @staticmethod

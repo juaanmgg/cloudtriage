@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Mantiene al día los SHA de las actions (Dependabot actualiza el comentario de versión).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      azure:
+        patterns: ["azure-*"]
+      aws:
+        patterns: ["boto3", "botocore", "s3transfer", "moto"]

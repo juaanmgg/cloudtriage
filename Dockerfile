@@ -5,6 +5,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Fuente Unicode para el reporte PDF (python:3.10-slim no trae ninguna).
+# El test -f hace fallar el build si cambia la ruta que busca PDFReporter.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

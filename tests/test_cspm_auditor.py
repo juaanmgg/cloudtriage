@@ -1,290 +1,51 @@
+"""Tests de orquestación del auditor de AWS (checks, credenciales y errores).
+
+Los checks concretos tienen sus propios ficheros: test_aws_iam.py,
+test_aws_ec2.py y test_aws_s3.py.
+"""
+
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError, NoCredentialsError
 import pytest
+from botocore.exceptions import (
+    ClientError,
+    EndpointConnectionError,
+    NoCredentialsError,
+    PartialCredentialsError,
+    ProfileNotFound,
+)
 
-from cspm_auditor import AWS_CLIENT_CONFIG, CloudSecurityAuditor
-from core.exceptions import AuthenticationError
-
-
-# ---------------------------------------------------------------------------
-# Helpers para configurar paginadores falsos
-# ---------------------------------------------------------------------------
-
-def _iam_paginator(users: list) -> MagicMock:
-    """Devuelve un mock de paginador IAM list_users con una sola página."""
-    paginator = MagicMock()
-    paginator.paginate.return_value = [{"Users": users}]
-    return paginator
-
-
-def _ec2_paginator(security_groups: list) -> MagicMock:
-    """Devuelve un mock de paginador EC2 describe_security_groups con una sola página."""
-    paginator = MagicMock()
-    paginator.paginate.return_value = [{"SecurityGroups": security_groups}]
-    return paginator
+from core.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    ResourceAccessError,
+)
+from cspm_auditor import AWSSecurityAuditor, CloudSecurityAuditor
 
 
-# ---------------------------------------------------------------------------
-# Tests IAM MFA
-# ---------------------------------------------------------------------------
-
-@patch("boto3.client")
-def test_check_iam_mfa_detects_missing_mfa(mock_boto_client):
-    """Detecta y registra un usuario IAM que no tiene dispositivos MFA."""
-    iam_client = mock_boto_client.return_value
-    iam_client.get_paginator.return_value = _iam_paginator(
-        [{"UserName": "usuario-sin-mfa"}]
-    )
-    iam_client.list_mfa_devices.return_value = {"MFADevices": []}
-
-    auditor = CloudSecurityAuditor()
-    findings = list(auditor.check_iam_mfa())
-
-    assert [finding.to_dict() for finding in findings] == [
-        {
-            "Recurso": "Usuario IAM: usuario-sin-mfa",
-            "Servicio": "IAM",
-            "Riesgo": "Alto",
-            "Descripción": (
-                "El usuario no tiene Autenticación Multifactor (MFA) habilitada."
-            ),
-        }
-    ]
-    mock_boto_client.assert_any_call(
-        "iam", region_name="us-east-1", config=AWS_CLIENT_CONFIG
-    )
+def client_error(code: str, operation: str = "Operation") -> ClientError:
+    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
 
 
-# ---------------------------------------------------------------------------
-# Tests EC2 Security Groups
-# ---------------------------------------------------------------------------
-
-@patch("boto3.client")
-def test_check_open_ssh_detects_public_port_22(mock_boto_client):
-    """Detecta un Security Group que expone el puerto SSH a Internet."""
-    ec2_client = mock_boto_client.return_value
-    ec2_client.get_paginator.return_value = _ec2_paginator(
-        [
-            {
-                "GroupName": "grupo-publico",
-                "GroupId": "sg-0123456789abcdef0",
-                "IpPermissions": [
-                    {
-                        "FromPort": 22,
-                        "ToPort": 22,
-                        "IpProtocol": "tcp",
-                        "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                    }
-                ],
-            }
-        ]
-    )
-
-    auditor = CloudSecurityAuditor()
-    findings = list(auditor.check_open_ssh())
-
-    assert [finding.to_dict() for finding in findings] == [
-        {
-            "Recurso": "Security Group: grupo-publico (sg-0123456789abcdef0)",
-            "Servicio": "EC2",
-            "Riesgo": "Crítico",
-            "Descripción": "El puerto 22 (SSH) está expuesto a todo Internet.",
-        }
-    ]
-    mock_boto_client.assert_any_call(
-        "ec2", region_name="us-east-1", config=AWS_CLIENT_CONFIG
-    )
-
-
-@patch("boto3.client")
-def test_check_open_ssh_detects_port_range(mock_boto_client):
-    """Detecta SSH cuando el puerto está dentro de un rango permitido."""
-    ec2_client = mock_boto_client.return_value
-    ec2_client.get_paginator.return_value = _ec2_paginator(
-        [
-            {
-                "GroupName": "grupo-rango",
-                "GroupId": "sg-range",
-                "IpPermissions": [
-                    {
-                        "FromPort": 20,
-                        "ToPort": 25,
-                        "IpProtocol": "tcp",
-                        "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                    }
-                ],
-            }
-        ]
-    )
-
-    findings = list(CloudSecurityAuditor().check_open_ssh())
-
-    assert len(findings) == 1
-
-
-@patch("boto3.client")
-def test_check_open_ssh_detects_public_ipv6(mock_boto_client):
-    """Detecta SSH expuesto mediante el rango IPv6 global."""
-    ec2_client = mock_boto_client.return_value
-    ec2_client.get_paginator.return_value = _ec2_paginator(
-        [
-            {
-                "GroupName": "grupo-ipv6",
-                "GroupId": "sg-ipv6",
-                "IpPermissions": [
-                    {
-                        "FromPort": 22,
-                        "ToPort": 22,
-                        "IpProtocol": "tcp",
-                        "Ipv6Ranges": [{"CidrIpv6": "::/0"}],
-                    }
-                ],
-            }
-        ]
-    )
-
-    findings = list(CloudSecurityAuditor().check_open_ssh())
-
-    assert len(findings) == 1
-
-
-# ---------------------------------------------------------------------------
-# Tests S3
-# ---------------------------------------------------------------------------
-
-@patch("boto3.client")
-def test_check_public_s3_buckets_detects_unrestricted_bucket(mock_boto_client):
-    """Detecta un bucket S3 sin configuración de bloqueo de acceso público."""
-    s3_client = mock_boto_client.return_value
-    s3_client.list_buckets.return_value = {"Buckets": [{"Name": "bucket-publico"}]}
-    s3_client.get_public_access_block.side_effect = ClientError(
-        {
-            "Error": {
-                "Code": "NoSuchPublicAccessBlockConfiguration",
-                "Message": "The public access block configuration was not found",
-            }
-        },
-        "GetPublicAccessBlock",
-    )
-
-    auditor = CloudSecurityAuditor()
-    findings = list(auditor.check_public_s3_buckets())
-
-    assert [finding.to_dict() for finding in findings] == [
-        {
-            "Recurso": "Bucket S3: bucket-publico",
-            "Servicio": "S3",
-            "Riesgo": "Crítico",
-            "Descripción": (
-                "El bucket NO tiene configurado ningún bloque de acceso público."
-            ),
-        }
-    ]
-    mock_boto_client.assert_any_call(
-        "s3", region_name="us-east-1", config=AWS_CLIENT_CONFIG
-    )
-
-
-# ---------------------------------------------------------------------------
-# Tests de ausencia de hallazgos
-# ---------------------------------------------------------------------------
-
-@patch("boto3.client")
-def test_audits_without_vulnerabilities_return_empty_findings(mock_boto_client):
-    """Devuelve una lista vacía cuando AWS no presenta configuraciones inseguras."""
-    aws_client = mock_boto_client.return_value
-    aws_client.get_paginator.side_effect = lambda op: (
-        _iam_paginator([]) if op == "list_users" else _ec2_paginator([])
-    )
-    aws_client.list_buckets.return_value = {"Buckets": []}
-
-    auditor = CloudSecurityAuditor()
-    assert list(auditor.audit()) == []
-
-
-# ---------------------------------------------------------------------------
-# Tests de región configurable
-# ---------------------------------------------------------------------------
-
-@patch.dict("os.environ", {"AWS_DEFAULT_REGION": "eu-west-1"})
-@patch("boto3.client")
-def test_cloud_security_auditor_uses_configured_aws_region(mock_boto_client):
-    """Usa la región AWS definida en AWS_DEFAULT_REGION para cada cliente."""
-    CloudSecurityAuditor()
-
-    assert mock_boto_client.call_args_list == [
-        (("iam",), {"region_name": "eu-west-1", "config": AWS_CLIENT_CONFIG}),
-        (("ec2",), {"region_name": "eu-west-1", "config": AWS_CLIENT_CONFIG}),
-        (("s3",), {"region_name": "eu-west-1", "config": AWS_CLIENT_CONFIG}),
-    ]
-
-
-# ---------------------------------------------------------------------------
-# Tests de manejo de credenciales faltantes
-# ---------------------------------------------------------------------------
-
-@patch("boto3.client")
-def test_check_iam_mfa_handles_missing_aws_credentials(mock_boto_client):
-    """Muestra el error de credenciales y no interrumpe la auditoría IAM."""
-    mock_boto_client.return_value.get_paginator.side_effect = NoCredentialsError()
-
-    auditor = CloudSecurityAuditor()
-    with pytest.raises(AuthenticationError):
-        list(auditor.check_iam_mfa())
-
-
-@patch("boto3.client")
-def test_check_open_ssh_handles_missing_aws_credentials(mock_boto_client):
-    """Muestra el error de credenciales y no interrumpe la auditoría EC2."""
-    mock_boto_client.return_value.get_paginator.side_effect = NoCredentialsError()
-
-    auditor = CloudSecurityAuditor()
-    with pytest.raises(AuthenticationError):
-        list(auditor.check_open_ssh())
-
-
-@patch("boto3.client")
-def test_check_public_s3_buckets_handles_missing_aws_credentials(mock_boto_client):
-    """Muestra el error de credenciales y no interrumpe la auditoría S3."""
-    mock_boto_client.return_value.list_buckets.side_effect = NoCredentialsError()
-
-    auditor = CloudSecurityAuditor()
-    with pytest.raises(AuthenticationError):
-        list(auditor.check_public_s3_buckets())
-
-
-# ---------------------------------------------------------------------------
-# Tests de concurrencia (ThreadPoolExecutor)
-# ---------------------------------------------------------------------------
-
-@patch("cspm_auditor.ThreadPoolExecutor")
-@patch("boto3.client")
-def test_iam_mfa_uses_bounded_thread_pool(mock_boto_client, mock_executor):
-    """Usa diez workers para consultar MFA sin acumular dicts legacy."""
-    iam_client = mock_boto_client.return_value
-    iam_client.get_paginator.return_value = _iam_paginator(
-        [{"UserName": "user-1"}, {"UserName": "user-2"}]
-    )
-    iam_client.list_mfa_devices.return_value = {"MFADevices": []}
-    executor = mock_executor.return_value.__enter__.return_value
-    executor.map.side_effect = lambda function, users: map(function, users)
-
-    findings = list(CloudSecurityAuditor().check_iam_mfa())
-
-    mock_executor.assert_called_once_with(max_workers=10)
-    assert len(findings) == 2
-
-
-@patch("cspm_auditor.ThreadPoolExecutor")
-@patch("boto3.client")
-def test_s3_public_access_uses_bounded_thread_pool(mock_boto_client, mock_executor):
-    """Usa diez workers para consultar el bloqueo de acceso de buckets."""
-    s3_client = mock_boto_client.return_value
-    s3_client.list_buckets.return_value = {
-        "Buckets": [{"Name": "bucket-1"}, {"Name": "bucket-2"}]
+def quiet_account(fake_session, regions=("us-east-1",)):
+    """Cuenta sin hallazgos: IAM vacío, sin SG abiertos y PAB de cuenta completo."""
+    iam = fake_session.client("iam", "us-east-1")
+    iam.generate_credential_report.return_value = {"State": "COMPLETE"}
+    iam.get_credential_report.return_value = {
+        "Content": b"user,arn,password_enabled,mfa_active\n"
     }
-    s3_client.get_public_access_block.return_value = {
+    ec2 = fake_session.client("ec2", "us-east-1")
+    ec2.describe_regions.return_value = {
+        "Regions": [{"RegionName": region} for region in regions]
+    }
+    for region in regions:
+        paginator = MagicMock()
+        paginator.paginate.return_value = [{"SecurityGroups": []}]
+        fake_session.client("ec2", region).get_paginator.return_value = paginator
+    fake_session.client("sts", "us-east-1").get_caller_identity.return_value = {
+        "Account": "123456789012"
+    }
+    fake_session.client("s3control", "us-east-1").get_public_access_block.return_value = {
         "PublicAccessBlockConfiguration": {
             "BlockPublicAcls": True,
             "IgnorePublicAcls": True,
@@ -292,85 +53,165 @@ def test_s3_public_access_uses_bounded_thread_pool(mock_boto_client, mock_execut
             "RestrictPublicBuckets": True,
         }
     }
-    executor = mock_executor.return_value.__enter__.return_value
-    executor.map.side_effect = lambda function, buckets: map(function, buckets)
-
-    assert list(CloudSecurityAuditor().check_public_s3_buckets()) == []
-
-    mock_executor.assert_called_once_with(max_workers=10)
+    return iam
 
 
 # ---------------------------------------------------------------------------
-# Tests de paginación multi-página (IAM y EC2)
+# Orquestación
 # ---------------------------------------------------------------------------
 
-@patch("boto3.client")
-def test_check_iam_mfa_paginates_all_pages(mock_boto_client):
-    """Audita usuarios distribuidos en múltiples páginas del paginador IAM."""
-    iam_client = mock_boto_client.return_value
-    paginator = MagicMock()
-    paginator.paginate.return_value = [
-        {"Users": [{"UserName": "user-p1"}]},
-        {"Users": [{"UserName": "user-p2"}]},
-    ]
-    iam_client.get_paginator.return_value = paginator
-    iam_client.list_mfa_devices.return_value = {"MFADevices": []}
 
-    findings = list(CloudSecurityAuditor().check_iam_mfa())
+def test_clean_account_returns_no_findings_nor_errors(fake_session):
+    quiet_account(fake_session)
 
-    assert len(findings) == 2
-    assert {f.resource for f in findings} == {
-        "Usuario IAM: user-p1",
-        "Usuario IAM: user-p2",
+    auditor = AWSSecurityAuditor(session=fake_session)
+
+    assert list(auditor.audit()) == []
+    assert auditor.errors == []
+    assert auditor.checks_run == ["iam-mfa", "open-ports", "public-s3"]
+    assert auditor.all_checks_failed is False
+
+
+def test_cloud_security_auditor_alias_is_kept():
+    assert CloudSecurityAuditor is AWSSecurityAuditor
+
+
+def test_failing_check_is_recorded_and_audit_continues(fake_session):
+    iam = quiet_account(fake_session)
+    iam.generate_credential_report.side_effect = client_error(
+        "AccessDenied", "GenerateCredentialReport"
+    )
+
+    auditor = AWSSecurityAuditor(session=fake_session)
+    findings = list(auditor.audit())
+
+    assert findings == []
+    assert [(e.check, e.resource) for e in auditor.errors] == [("iam-mfa", "*")]
+    assert "AccessDenied" in auditor.errors[0].message
+    assert auditor.checks_failed == ["iam-mfa"]
+    assert auditor.all_checks_failed is False
+
+
+def test_every_check_failing_is_reported(fake_session):
+    iam = quiet_account(fake_session)
+    denied = client_error("AccessDenied")
+    iam.generate_credential_report.side_effect = denied
+    fake_session.client("ec2", "us-east-1").get_paginator.side_effect = denied
+    fake_session.client("s3", "us-east-1").get_paginator.side_effect = denied
+    fake_session.client("s3control", "us-east-1").get_public_access_block.side_effect = (
+        client_error("NoSuchPublicAccessBlockConfiguration")
+    )
+
+    auditor = AWSSecurityAuditor(session=fake_session)
+    list(auditor.audit())
+
+    assert auditor.all_checks_failed is True
+
+
+# ---------------------------------------------------------------------------
+# Credenciales
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "error", [NoCredentialsError(), PartialCredentialsError(provider="env", cred_var="x")]
+)
+def test_missing_credentials_abort_the_audit(fake_session, error):
+    quiet_account(fake_session).generate_credential_report.side_effect = error
+
+    with pytest.raises(AuthenticationError):
+        list(AWSSecurityAuditor(session=fake_session).audit())
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "ExpiredToken",
+        "InvalidClientTokenId",
+        "UnrecognizedClientException",
+        "SignatureDoesNotMatch",
+    ],
+)
+def test_invalid_credentials_abort_the_audit(fake_session, code):
+    quiet_account(fake_session).generate_credential_report.side_effect = (
+        client_error(code)
+    )
+
+    with pytest.raises(AuthenticationError):
+        list(AWSSecurityAuditor(session=fake_session).audit())
+
+
+def test_check_credentials_calls_sts(fake_session):
+    AWSSecurityAuditor(session=fake_session).check_credentials()
+
+    sts = fake_session.client("sts", "us-east-1")
+    sts.get_caller_identity.assert_called_once_with()
+
+
+@pytest.mark.parametrize("error", [NoCredentialsError(), client_error("ExpiredToken")])
+def test_check_credentials_maps_errors(fake_session, error):
+    fake_session.client("sts", "us-east-1").get_caller_identity.side_effect = error
+
+    with pytest.raises(AuthenticationError):
+        AWSSecurityAuditor(session=fake_session).check_credentials()
+
+
+def test_translate_error(fake_session):
+    auditor = AWSSecurityAuditor(session=fake_session)
+
+    assert isinstance(
+        auditor.translate_error(client_error("AccessDenied")), ResourceAccessError
+    )
+    assert isinstance(
+        auditor.translate_error(EndpointConnectionError(endpoint_url="https://x")),
+        ResourceAccessError,
+    )
+    assert auditor.translate_error(ValueError("bug")) is None
+
+
+def test_default_session_is_boto3(monkeypatch):
+    with patch("boto3.client") as boto3_client:
+        AWSSecurityAuditor()
+
+    assert {call.args[0] for call in boto3_client.call_args_list} == {
+        "iam",
+        "ec2",
+        "s3",
     }
 
 
-@patch("boto3.client")
-def test_check_open_ssh_paginates_all_pages(mock_boto_client):
-    """Audita Security Groups distribuidos en múltiples páginas del paginador EC2."""
-    ec2_client = mock_boto_client.return_value
-    paginator = MagicMock()
-    paginator.paginate.return_value = [
-        {
-            "SecurityGroups": [
-                {
-                    "GroupName": "sg-page1",
-                    "GroupId": "sg-aaa",
-                    "IpPermissions": [
-                        {
-                            "FromPort": 22,
-                            "ToPort": 22,
-                            "IpProtocol": "tcp",
-                            "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                        }
-                    ],
-                }
-            ]
-        },
-        {
-            "SecurityGroups": [
-                {
-                    "GroupName": "sg-page2",
-                    "GroupId": "sg-bbb",
-                    "IpPermissions": [
-                        {
-                            "FromPort": 22,
-                            "ToPort": 22,
-                            "IpProtocol": "tcp",
-                            "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-                        }
-                    ],
-                }
-            ]
-        },
-    ]
-    ec2_client.get_paginator.return_value = paginator
+# ---------------------------------------------------------------------------
+# Errores de configuración y conectividad fuera de los checks
+# ---------------------------------------------------------------------------
 
-    findings = list(CloudSecurityAuditor().check_open_ssh())
 
-    assert len(findings) == 2
-    assert {f.resource for f in findings} == {
-        "Security Group: sg-page1 (sg-aaa)",
-        "Security Group: sg-page2 (sg-bbb)",
-    }
+def test_missing_profile_is_a_configuration_error():
+    session = MagicMock()
+    session.client.side_effect = ProfileNotFound(profile="no-existe")
 
+    with pytest.raises(ConfigurationError, match="no-existe"):
+        AWSSecurityAuditor(session=session)
+
+
+def test_check_credentials_without_network_is_resource_error(fake_session):
+    sts = fake_session.client("sts", "us-east-1")
+    sts.get_caller_identity.side_effect = EndpointConnectionError(
+        endpoint_url="https://sts.amazonaws.com"
+    )
+
+    with pytest.raises(ResourceAccessError, match="No se pudo contactar"):
+        AWSSecurityAuditor(session=fake_session).check_credentials()
+
+
+def test_cli_with_missing_profile_exits_two_without_traceback(monkeypatch, caplog):
+    import main
+
+    monkeypatch.setenv("AWS_PROFILE", "perfil-que-no-existe")
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
+    # Sesión por defecto nueva, para que lea AWS_PROFILE de este test.
+    monkeypatch.setattr("boto3.DEFAULT_SESSION", None)
+
+    assert main.main(["--dry-run"]) == 2
+    assert "perfil-que-no-existe" in caplog.text
+    assert "Traceback" not in caplog.text

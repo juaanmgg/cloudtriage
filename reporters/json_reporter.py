@@ -1,33 +1,29 @@
 """JSON report generation."""
 
 import json
-from collections.abc import Sequence
-from pathlib import Path
 from dataclasses import asdict
 from enum import Enum
+from pathlib import Path
 
-from core.models import Finding
+from core.models import Finding, ScanReport
 
 from .base import BaseReporter
 
 
 class JSONReporter(BaseReporter):
-    """Write findings using the architecture JSON schema."""
+    """Write ``{"metadata": {...}, "findings": [...], "errors": [...]}``."""
 
-    def generate(
-        self,
-        findings: Sequence[Finding],
-        output_dir: Path,
-        timestamp: str,
-    ) -> Path:
-        report_path = output_dir / f"reporte_seguridad_{timestamp}.json"
+    extension = "json"
+
+    def generate(self, report: ScanReport, output_dir: Path) -> Path:
+        report_path = self.report_path(report, output_dir)
+        payload = {
+            "metadata": report.metadata.to_dict(),
+            "findings": [self._serialize(finding) for finding in report.findings],
+            "errors": [error.to_dict() for error in report.errors],
+        }
         with report_path.open("w", encoding="utf-8") as report_file:
-            json.dump(
-                [self._serialize(finding) for finding in findings],
-                report_file,
-                indent=2,
-                ensure_ascii=False,
-            )
+            json.dump(payload, report_file, indent=2, ensure_ascii=False)
             report_file.write("\n")
         return report_path
 
