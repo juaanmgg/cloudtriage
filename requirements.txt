@@ -1,5 +1,5 @@
 azure-core==1.41.0
-azure-identity==1.27.0
+azure-identity==1.27.1
 azure-mgmt-core==1.6.0
 azure-mgmt-resource-subscriptions==1.0.0
 azure-mgmt-storage==25.3.0
