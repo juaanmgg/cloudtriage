@@ -10,7 +10,7 @@ import time
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
@@ -702,7 +702,7 @@ class AWSSecurityAuditor(BaseAuditor):
             resource=resource,
             severity=severity,
             description=description,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
             remediation=remediation,
         )
 

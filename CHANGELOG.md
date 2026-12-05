@@ -8,6 +8,12 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### ⚠️ Cambios incompatibles
 
+- **Python 3.11 o superior.** Se deja de soportar Python 3.10, que llegó al
+  final de su vida en octubre de 2026 y ya no lo admiten las versiones nuevas
+  de `fpdf2`, `fonttools` y `pycparser`. La imagen Docker pasa a
+  `python:3.11-slim` y el CI prueba en 3.11 y 3.12.
+  Migración: quien instale con `pip` en 3.10 debe usar Python 3.11+; con
+  Docker no hay que hacer nada.
 - **Formato del reporte JSON.** El fichero deja de ser una lista de hallazgos y
   pasa a ser un objeto:
 
