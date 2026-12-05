@@ -88,6 +88,11 @@ PUBLIC_ACCESS_BLOCK_OPTIONS = (
     "BlockPublicPolicy",
     "RestrictPublicBuckets",
 )
+CHECK_CLOUDTRAIL = "cloudtrail-disabled"
+READ_WRITE_ALL = frozenset({"ReadOnly", "WriteOnly"})
+# Marca de una trail parada (distinta del conjunto vacío de una trail activa
+# que no registra eventos de gestión).
+NOT_LOGGING: frozenset[str] = frozenset({"<not-logging>"})
 
 
 def effective_public_access_block(
@@ -147,6 +152,37 @@ def parse_regions(value: str | None) -> list[str] | None:
     return regions
 
 
+def management_event_types(event_selectors: dict[str, Any]) -> frozenset[str]:
+    """Return which management events (``ReadOnly``/``WriteOnly``) a trail logs.
+
+    ``event_selectors`` is a ``GetEventSelectors`` response, with either basic
+    ``EventSelectors`` or ``AdvancedEventSelectors``. An advanced selector logs
+    management events when its ``eventCategory`` field equals ``Management``;
+    a ``readOnly`` field restricts it to reads (``true``) or writes (``false``).
+    """
+    covered: set[str] = set()
+    for selector in event_selectors.get("EventSelectors") or []:
+        if not selector.get("IncludeManagementEvents", True):
+            continue
+        read_write = selector.get("ReadWriteType", "All")
+        covered |= READ_WRITE_ALL if read_write == "All" else {read_write}
+    for selector in event_selectors.get("AdvancedEventSelectors") or []:
+        fields = {
+            field.get("Field"): field for field in selector.get("FieldSelectors", [])
+        }
+        category = fields.get("eventCategory", {})
+        if "Management" not in category.get("Equals", []):
+            continue
+        read_only = fields.get("readOnly", {}).get("Equals", [])
+        if read_only == ["true"]:
+            covered.add("ReadOnly")
+        elif read_only == ["false"]:
+            covered.add("WriteOnly")
+        else:
+            covered |= READ_WRITE_ALL
+    return frozenset(covered)
+
+
 def rule_exposes_port(rule: dict[str, Any], port: int) -> bool:
     """True if an ingress rule opens ``port`` to 0.0.0.0/0 or ::/0."""
     protocol = str(rule.get("IpProtocol", ""))
@@ -173,7 +209,7 @@ def rule_exposes_port(rule: dict[str, Any], port: int) -> bool:
 
 
 class AWSSecurityAuditor(BaseAuditor):
-    """Audit IAM, EC2 security groups and S3 public access settings."""
+    """Audit IAM, EC2 security groups, S3 public access and CloudTrail."""
 
     provider = CloudProvider.AWS
 
@@ -231,6 +267,7 @@ class AWSSecurityAuditor(BaseAuditor):
         yield from self.run_check(CHECK_IAM, self.check_iam_mfa)
         yield from self.run_check("open-ports", self.check_open_ports)
         yield from self.run_check(CHECK_S3, self.check_public_s3_buckets)
+        yield from self.run_check(CHECK_CLOUDTRAIL, self.check_cloudtrail)
 
     def translate_error(self, error: Exception) -> CSPMError | None:
         """Map botocore exceptions to domain exceptions."""
@@ -457,6 +494,98 @@ class AWSSecurityAuditor(BaseAuditor):
                     yield finding
         if buckets and failed == len(buckets):
             raise ResourceAccessError("No se pudo auditar ningún bucket de S3.")
+
+    def check_cloudtrail(self) -> Iterator[Finding]:
+        """Yield a finding when no multi-region trail records management events.
+
+        Severity matrix (CIS AWS Foundations 3.1):
+
+        * no multi-region trail that is logging -> HIGH: activity in the
+          account leaves no audit trail, so an incident cannot be investigated.
+          Not CRITICAL because nothing is exposed by itself;
+        * a multi-region trail is logging but misses read or write management
+          events -> MEDIUM: there is an audit trail, with gaps;
+        * at least one multi-region trail logging every management event,
+          organization trails included -> no finding.
+
+        A trail whose status or selectors cannot be read (for example an
+        organization trail seen from a member account) is a partial error,
+        never evidence that CloudTrail is disabled: while any trail is
+        unknown and none is confirmed incomplete, no finding is emitted. If
+        every trail is unknown the check fails.
+        """
+        LOGGER.info("Auditando CloudTrail (trails multirregión)...")
+        account_id = str(self._client("sts").get_caller_identity()["Account"])
+        trails = self._client("cloudtrail").describe_trails(
+            includeShadowTrails=True
+        )["trailList"]
+        multi_region = [trail for trail in trails if trail.get("IsMultiRegionTrail")]
+        logging_incomplete: list[str] = []
+        unknown = 0
+        for trail in multi_region:
+            result = self._trail_management_coverage(trail)
+            if result is None:
+                unknown += 1
+            elif result == READ_WRITE_ALL:
+                return
+            elif result is not NOT_LOGGING:
+                logging_incomplete.append(str(trail.get("Name", trail["TrailARN"])))
+        if multi_region and unknown == len(multi_region):
+            raise ResourceAccessError(
+                "No se pudo leer el estado de ninguna trail multirregión de CloudTrail."
+            )
+        if logging_incomplete:
+            yield self._finding(
+                CHECK_CLOUDTRAIL,
+                account_id,
+                Severity.MEDIUM,
+                "CloudTrail",
+                f"Cuenta: {account_id}",
+                "Las trails multirregión activas ("
+                + ", ".join(sorted(logging_incomplete))
+                + ") no registran todos los eventos de gestión (lectura y "
+                "escritura): parte de la actividad de la cuenta no queda auditada.",
+                "Edita la trail y, en «Eventos de administración», marca «Lectura» "
+                "y «Escritura» (aws cloudtrail put-event-selectors con "
+                "ReadWriteType=All e IncludeManagementEvents=true).",
+            )
+            return
+        if unknown:
+            return
+        yield self._finding(
+            CHECK_CLOUDTRAIL,
+            account_id,
+            Severity.HIGH,
+            "CloudTrail",
+            f"Cuenta: {account_id}",
+            "La cuenta no tiene ninguna trail de CloudTrail multirregión activa: "
+            "las acciones que se hagan en ella no quedan registradas y un "
+            "incidente no se podría investigar.",
+            "Crea una trail multirregión con eventos de administración de lectura y "
+            "escritura (aws cloudtrail create-trail --is-multi-region-trail y "
+            "aws cloudtrail start-logging), o una trail de organización desde la "
+            "cuenta de administración.",
+        )
+
+    def _trail_management_coverage(
+        self, trail: dict[str, Any]
+    ) -> frozenset[str] | None:
+        """Management event types logged by an active trail.
+
+        :data:`NOT_LOGGING` when the trail is stopped (a logging trail without
+        management events returns an empty set); ``None`` when it cannot be read.
+        Calls go to the trail's home region using its ARN, as required for
+        shadow and organization trails.
+        """
+        arn = str(trail["TrailARN"])
+        client = self._client("cloudtrail", trail.get("HomeRegion"))
+        try:
+            if not client.get_trail_status(Name=arn).get("IsLogging", False):
+                return NOT_LOGGING
+            return management_event_types(client.get_event_selectors(TrailName=arn))
+        except (ClientError, BotoCoreError) as error:
+            self.handle_resource_error(CHECK_CLOUDTRAIL, arn, error)
+            return None
 
     def _account_public_access_block(self) -> dict[str, bool] | None:
         """Account-level Public Access Block; ``None`` if it cannot be read."""

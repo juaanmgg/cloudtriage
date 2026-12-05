@@ -62,6 +62,14 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- Nuevo check `cloudtrail-disabled` (CIS AWS 3.1): HIGH si la cuenta no tiene
+  ninguna trail multirregión activa y MEDIUM si la tiene pero no registra todos
+  los eventos de gestión de lectura y escritura. Cuentan las trails de
+  organización; si una no se puede leer desde una cuenta miembro, se registra
+  como error parcial y no como CloudTrail desactivado. Necesita
+  `cloudtrail:DescribeTrails`, `GetTrailStatus` y `GetEventSelectors`
+  (incluidos en `SecurityAudit`).
+
 - `--fail-on-errors`: código de salida 2 si hubo errores parciales. La
   auditoría semanal de GitHub Actions lo usa para no fallar en silencio. Si
   también se alcanza `--fail-on-severity`, prevalece el código 1.

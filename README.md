@@ -18,6 +18,7 @@ Una herramienta CLI de auditoría de seguridad automatizada diseñada para ident
 | AWS | `open-rdp` | CRITICAL | Ídem para el puerto 3389 (RDP). |
 | AWS | `s3-public-policy` | CRITICAL | Bucket público por su política (`GetBucketPolicyStatus`), salvo que `RestrictPublicBuckets` esté activo en la cuenta o en el bucket: en ese caso la política solo da acceso a la propia cuenta y el bucket se reporta como `s3-public-access-block`. |
 | AWS | `s3-public-access-block` | MEDIUM | Bucket sin Block Public Access efectivo (cuenta + bucket) aunque no sea público. Si la cuenta tiene las 4 opciones activadas no se reporta ningún bucket. |
+| AWS | `cloudtrail-disabled` | HIGH / MEDIUM | La cuenta no tiene ninguna trail multirregión activa (HIGH), o la que tiene no registra todos los eventos de gestión de lectura y escritura (MEDIUM). Cuentan las trails de organización. Control CIS AWS 3.1. |
 | Azure | `account-public` | HIGH | Storage Account que no deshabilita el acceso anónimo a blobs: `allowBlobPublicAccess` a `true` o sin definir (el script de remediación y la Azure Policy de Microsoft tratan el valor sin definir como no conforme). |
 | Azure | `container-public` | CRITICAL / HIGH | Contenedor con acceso público `Blob` o `Container`. CRITICAL si la cuenta lo permite explícitamente (`true`); HIGH si está sin definir (exposición no confirmada). Con `allowBlobPublicAccess = false` el contenedor no está expuesto y no se reporta. |
 
@@ -47,6 +48,7 @@ cubre todas las llamadas del auditor:
 | IAM | `iam:GenerateCredentialReport`, `iam:GetCredentialReport` |
 | EC2 | `ec2:DescribeRegions`, `ec2:DescribeSecurityGroups` |
 | S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`, `s3:GetBucketPolicyStatus`, `s3:GetAccountPublicAccessBlock` |
+| CloudTrail | `cloudtrail:DescribeTrails`, `cloudtrail:GetTrailStatus`, `cloudtrail:GetEventSelectors` |
 
 La región de `AWS_DEFAULT_REGION` (por defecto `us-east-1`) se usa para los
 servicios globales y para listar regiones; el check de EC2 recorre todas las
