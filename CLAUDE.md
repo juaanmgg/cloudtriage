@@ -22,6 +22,14 @@ El código vive en el paquete `cloudtriage/` (`cli.py`, `cspm_auditor.py`, `azur
 Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) deben pasar.
 Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.
 
+## Publicar una versión
+1. PR que sube `__version__` en `cloudtriage/core/__init__.py` y pone fecha a la sección del
+   CHANGELOG (`## [X.Y.Z] - AAAA-MM-DD`).
+2. Tras el merge, Juan crea y empuja el tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. `.github/workflows/release.yml` comprueba tag, versión y CHANGELOG, publica en PyPI
+   (Trusted Publishing, entorno `pypi`), sube la imagen a `ghcr.io/juaanmgg/cloudtriage` y crea
+   la release de GitHub. Una versión publicada en PyPI no se puede sustituir: si falla algo, se sube el parche.
+
 ## Cómo trabajar
 - **Ramas y PRs.** Nunca commits directos a `main`. Una rama por tarea (`tipo/descripcion-corta`)
   y un PR por rama, con la plantilla de `.github/pull_request_template.md`. El merge lo hace Juan.

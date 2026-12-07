@@ -74,6 +74,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   funcionando desde un clon. `cspm` queda como alias del comando y también vale
   `python -m cloudtriage`.
 - `--version`: muestra la versión instalada.
+- Cada versión se publica en PyPI (`pip install cloudtriage`) y como imagen
+  Docker en `ghcr.io/juaanmgg/cloudtriage`.
 
 - Nuevo check `cloudtrail-disabled` (CIS AWS 3.1): HIGH si la cuenta no tiene
   ninguna trail multirregión activa y MEDIUM si la tiene pero no registra todos

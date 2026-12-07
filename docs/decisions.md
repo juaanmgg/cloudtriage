@@ -5,6 +5,7 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | Se publica solo desde GitHub Actions al empujar un tag `vX.Y.Z`, con Trusted Publishing de PyPI (OIDC) y un entorno `pypi`; la imagen va a GHCR. El tag debe coincidir con `__version__` y con una sección fechada del CHANGELOG. | Sin tokens de PyPI guardados en ningún sitio, cada versión sale del mismo proceso reproducible y una versión no se publica a medias o con el número equivocado. |
 | 2026-12 | Posicionamiento: pocos checks de alto impacto, cero falsos positivos e informe para no expertos y para consultores. Confirmado por Juan. | Prowler ya da gratis más de 2.500 checks y el marco ENS; competir en cantidad es perder. El hueco está en entender el resultado y saber qué arreglar primero. |
 | 2026-12 | El inglés pasa a ser idioma de primera: README y página de PyPI en inglés (con versión en español) en la fase A y `--lang en\|es` para la CLI y los reportes en la fase B. | Decisión de Juan: el inglés es el idioma universal y limitar el público al español frena el crecimiento. |
 | 2026-12 | Nombre del producto: **cloudtriage** (paquete de PyPI, paquete de Python y comando; `cspm` queda como alias). Elegido por Juan. | «Triage» es lo que hace la herramienta: ordenar por urgencia y decir qué arreglar primero. Se entiende en inglés y estaba libre en PyPI. |
