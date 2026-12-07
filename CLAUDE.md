@@ -12,8 +12,12 @@ pip install -r requirements-dev.txt      # incluye las dependencias de ejecució
 ruff check .                              # lint (target py311)
 mypy .                                    # strict; excluye tests/
 pytest --cov=. --cov-fail-under=85        # el CI exige ≥85 % de cobertura
-python main.py --provider all --dry-run   # valida credenciales sin auditar
+python main.py --provider all --dry-run   # valida credenciales sin auditar (o `cloudtriage` si está instalado)
+python -m build && twine check dist/*     # construye y valida el paquete, como el job `package` del CI
 ```
+
+El código vive en el paquete `cloudtriage/` (`cli.py`, `cspm_auditor.py`, `azure_auditor.py`,
+`core/`, `reporters/`). `main.py` en la raíz es solo un atajo para ejecutar desde un clon.
 
 Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) deben pasar.
 Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.

@@ -17,3 +17,7 @@ reporte_seguridad_*.json
 reportes/
 tmp/
 temp/
+# Empaquetado
+build/
+dist/
+*.egg-info/

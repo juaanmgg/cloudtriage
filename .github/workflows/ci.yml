@@ -51,3 +51,35 @@ jobs:
       # Sin credenciales: los tests usan mocks, Stubber y moto.
       - name: Pytest
         run: pytest --cov=. --cov-report=term-missing --cov-fail-under=85
+
+  package:
+    name: Paquete (build e instalación)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install build tools
+        run: pip install build==1.6.1 twine==7.0.0
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Check metadata
+        run: twine check --strict dist/*
+
+      # Instala la rueda en un entorno limpio, fuera del repo, y ejecuta el
+      # comando `cloudtriage` (y su alias `cspm`) como lo haría un usuario después de `pip install`.
+      - name: Install wheel and run cloudtriage
+        run: |
+          python -m venv /tmp/cspm-venv
+          /tmp/cspm-venv/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/cspm-venv/bin/cloudtriage --version
+          /tmp/cspm-venv/bin/cloudtriage --help
+          /tmp/cspm-venv/bin/cspm --version

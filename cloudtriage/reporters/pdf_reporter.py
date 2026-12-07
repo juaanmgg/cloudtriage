@@ -5,8 +5,8 @@ from pathlib import Path
 
 from fpdf import FPDF
 
-from core.exceptions import ConfigurationError
-from core.models import ScanReport, Severity
+from cloudtriage.core.exceptions import ConfigurationError
+from cloudtriage.core.models import ScanReport, Severity
 
 from .base import BaseReporter
 

@@ -1,59 +1,83 @@
 # Roadmap
 
-> Borrador del 2026-12-05. Se rehízo desde cero porque el anterior se perdió. Es una propuesta:
-> el orden y el alcance los decide Juan, y cada cambio de rumbo se anota en `docs/decisions.md`.
+> Versión del 2026-12-07, aprobada por Juan. Sustituye al borrador del 2026-12-05.
+> El análisis completo (mercado, precios, monetización) está en el documento
+> «CSPM Ligero: hoja de ruta del producto» del proyecto de Claude; este fichero es
+> la referencia que perdura. Cada cambio de rumbo se anota en `docs/decisions.md`.
 
 ## Hacia dónde va
 
-Un CSPM que una empresa pequeña sin especialista en seguridad, o el consultor que la audita,
-pueda ejecutar en un minuto con permisos de solo lectura y entender sin ayuda:
-**pocos checks, todos de alto impacto, cero falsos positivos y una remediación que se puede seguir paso a paso.**
+**En un minuto y con solo lectura, sabes las 5 cosas que más riesgo tienen en tu AWS o
+Azure y cómo arreglarlas, sin ruido.** Para equipos pequeños sin especialista en
+seguridad y para los consultores que les auditan, en inglés y en español.
 
-No competimos en número de checks con Prowler o ScoutSuite. Competimos en señal frente a ruido,
-en claridad del reporte y en lo fácil que es meterlo en un pipeline.
+No competimos en número de checks con Prowler (2.500+ checks gratis). Competimos en
+cero falsos positivos, en un informe que entiende alguien que no es de seguridad y en
+un entregable que un consultor da a su cliente tal cual.
 
-## Fase 1: base sólida (hecha, pendiente de publicar como 2.0.0)
+Cada fase termina en una versión publicada y en una condición que hay que cumplir
+antes de pasar a la siguiente. Calendario orientativo con 8–10 horas a la semana.
 
-Modelo de errores parciales, AWS multi-región, Azure por plano de gestión, matriz de severidad
-sin falsos positivos en S3 y Azure Storage, CI con ruff + mypy strict + pytest al 85 %.
+## Fase A · v2.0 Lanzamiento (semanas 1–2)
 
-- [ ] Publicar la 2.0.0: tag, release en GitHub con el CHANGELOG e imagen Docker.
+- [x] Nombre **cloudtriage**: paquete `cloudtriage/`, `pyproject.toml` y comando `cloudtriage` (alias `cspm`).
+- [ ] Renombrar el repo a `cloudtriage` (GitHub redirige los enlaces antiguos).
+- [ ] Workflow de publicación: PyPI con Trusted Publishing e imagen en GHCR al crear un tag.
+- [ ] README en inglés (con `README.es.md`), inicio rápido de tres comandos e informe de ejemplo anonimizado.
+- [ ] Tag y release 2.0.0 en GitHub con el CHANGELOG.
 
-## Fase 2: que cualquiera pueda usarla
+Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.
 
-- [ ] Instalación con `pip install` (`pyproject.toml` y publicación en PyPI) y un comando `cspm`.
-- [ ] Idioma unificado: textos de usuario en inglés y español con `--lang`, para no limitar el público.
-- [ ] README con un inicio rápido de tres comandos y un ejemplo de reporte real (anonimizado).
-- [ ] Reporte HTML de un solo fichero, más fácil de compartir que el PDF.
+## Fase B · v2.1 El informe como producto (semanas 3–5)
 
-## Fase 3: cobertura de lo que más importa
+- [ ] Informe HTML de un solo fichero: «Top 5 de arreglos», puntuación de 0 a 100 y hallazgos por urgencia.
+- [ ] Remediación paso a paso por hallazgo (consola y CLI) y una frase de impacto en lenguaje de negocio.
+- [ ] `--lang en|es` para todos los textos de usuario.
 
-Checks priorizados por impacto real (incidentes frecuentes y controles CIS de nivel 1), no por cantidad.
+Condición: tres personas que no son de seguridad entienden su informe sin preguntar.
 
-- AWS: CloudTrail desactivado o sin multirregión, claves de acceso antiguas o sin uso,
-  snapshots de EBS/RDS públicos, RDS accesible desde internet, GuardDuty desactivado,
-  política de contraseñas de IAM débil.
-- Azure: NSG con SSH/RDP abiertos a internet, firewall de SQL abierto a `0.0.0.0`,
-  Storage sin HTTPS obligatorio o con TLS antiguo, Defender for Cloud desactivado.
-- [ ] Mapear cada check a su control CIS en el reporte.
+## Fase C · v2.2 Cobertura de alto impacto (semanas 5–9)
 
-## Fase 4: integración continua
+- [ ] Laboratorio Terraform (cuenta AWS y suscripción Azure) con cada mala configuración conocida.
+- [ ] Checks, en este orden (severidad a decidir antes de programar cada uno):
+  1. AWS: cuenta raíz con claves de acceso.
+  2. AWS: claves de acceso de más de 90 días o sin uso.
+  3. AWS: puertos de bases de datos abiertos a internet (3306, 5432, 1433, 27017, 6379).
+  4. Azure: NSG con SSH o RDP abiertos a internet.
+  5. AWS: snapshots de EBS o RDS públicos.
+  6. AWS: RDS accesible públicamente.
+  7. Azure: firewall de SQL abierto a `0.0.0.0`.
+  8. AWS: GuardDuty desactivado.
+  9. Azure: Storage sin HTTPS obligatorio o con TLS < 1.2.
+  10. AWS: instancias EC2 con IMDSv1.
+  11. AWS: cifrado de EBS por defecto desactivado.
+  12. AWS: política de contraseñas de IAM débil.
+  13. Azure: Defender for Cloud sin planes activos.
+- [ ] Cada check mapeado a su control CIS en el informe.
 
-- [ ] GitHub Action oficial (`uses: juaanmgg/cspm-ligero-aws@v2`), con `--fail-on-severity`.
-- [ ] Salida SARIF para verlo en la pestaña Security de GitHub.
-- [ ] Línea base y supresiones: aceptar un hallazgo con motivo y fecha de caducidad,
-  y fallar solo con hallazgos nuevos (los ids estables lo permiten).
-- [ ] AWS Organizations: auditar todas las cuentas asumiendo un rol.
+Condición: el laboratorio se detecta al 100 % y sin hallazgos de más.
 
-## Fase 5: lo que podría ser de pago (por validar)
+## Fase D · v2.3 Integración continua (semanas 9–11)
 
-Solo si las fases anteriores tienen usuarios. La CLI sigue siendo libre.
+- [ ] GitHub Action oficial con `--fail-on-severity`.
+- [ ] Salida SARIF para la pestaña Security de GitHub.
+- [ ] Línea base y supresiones con motivo y caducidad: fallar solo con hallazgos nuevos.
 
-- Informe PDF con la marca del consultor y resumen ejecutivo para clientes.
-- Modo continuo con histórico: qué apareció, qué se arregló y cuánto tardó.
-- Paquetes de cumplimiento (CIS, ENS para el sector público español).
+## Fase E · v3 Validación comercial (desde la semana 12)
 
-## Cómo medimos si mejora
+- [ ] Entrevistas con 5–10 consultores o MSP pequeños (Juan no conoce ninguno todavía:
+  buscar en comunidades de AWS/Azure y en LinkedIn).
+- [ ] Comparativa entre dos auditorías (qué apareció, qué se arregló).
+- [ ] AWS Organizations: todas las cuentas asumiendo un rol.
 
-- [ ] Una cuenta AWS y una suscripción Azure de laboratorio con malas configuraciones conocidas,
-  montadas con Terraform, para comprobar en cada versión que se detecta todo y no sobra nada.
+Condición para construir una edición Pro: 3 consultores dicen que la pagarían.
+
+## Monetización (por validar)
+
+La CLI sigue siendo libre (MIT). Primero, auditorías hechas por Juan con la herramienta;
+después, una edición Pro para consultores (marca blanca, comparativas, varios clientes)
+en un paquete aparte con licencia comercial. Fuera por ahora: SaaS con histórico.
+
+## Fuera de alcance por ahora
+
+GCP, Kubernetes y escaneo de IaC, hasta que AWS y Azure estén completos en lo que importa.

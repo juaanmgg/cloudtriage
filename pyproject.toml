@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloudtriage"
+dynamic = ["version"]
+description = "Read-only cloud security triage for AWS and Azure: the few misconfigurations that matter, what to fix first, no noise."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Juan Merino Garrido" }]
+requires-python = ">=3.11"
+keywords = ["aws", "azure", "cspm", "cloud-security", "security-audit", "cis"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+# Rangos compatibles para convivir con otros paquetes al instalar con pip.
+# Las versiones exactas que prueba el CI están en requirements.txt.
+dependencies = [
+    "azure-core>=1.41.0,<2",
+    "azure-identity>=1.27.1,<2",
+    "azure-mgmt-resource-subscriptions>=1.0.0,<2",
+    "azure-mgmt-storage>=25.3.0,<26",
+    "boto3>=1.44.17,<2",
+    "botocore>=1.44.17,<2",
+    "fpdf2>=2.9.0,<3",
+]
+
+[project.scripts]
+cloudtriage = "cloudtriage.cli:main"
+cspm = "cloudtriage.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/juaanmgg/cspm-ligero-aws"
+Issues = "https://github.com/juaanmgg/cspm-ligero-aws/issues"
+Changelog = "https://github.com/juaanmgg/cspm-ligero-aws/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+include = ["cloudtriage*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "cloudtriage.core.__version__" }

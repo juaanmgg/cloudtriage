@@ -6,14 +6,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from core.base import WHOLE_CHECK, BaseAuditor
-from core.exceptions import (
+from cloudtriage.core.base import WHOLE_CHECK, BaseAuditor
+from cloudtriage.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     CSPMError,
     ResourceAccessError,
 )
-from core.models import CloudProvider, Finding, ScanError, Severity
+from cloudtriage.core.models import CloudProvider, Finding, ScanError, Severity
 
 
 class SDKError(Exception):

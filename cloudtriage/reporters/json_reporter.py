@@ -5,7 +5,7 @@ from dataclasses import asdict
 from enum import Enum
 from pathlib import Path
 
-from core.models import Finding, ScanReport
+from cloudtriage.core.models import Finding, ScanReport
 
 from .base import BaseReporter
 

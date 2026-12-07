@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from core.logger import NOISY_LOGGERS, setup_logging
+from cloudtriage.core.logger import NOISY_LOGGERS, setup_logging
 
 
 @pytest.fixture(autouse=True)

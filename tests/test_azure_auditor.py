@@ -21,14 +21,14 @@ from azure.mgmt.resource.subscriptions import models as subscription_models
 from azure.mgmt.storage import StorageManagementClient
 from azure.mgmt.storage import models as storage_models
 
-from azure_auditor import (
+from cloudtriage.azure_auditor import (
     CHECK_STORAGE,
     MANAGEMENT_SCOPE,
     AzureSecurityAuditor,
     parse_subscription_id,
     resource_group_from_id,
 )
-from core.exceptions import (
+from cloudtriage.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     ResourceAccessError,
@@ -275,7 +275,7 @@ def test_no_accessible_subscriptions_is_a_configuration_error():
         list(auditor.audit())
 
 
-@patch("azure_auditor.SubscriptionClient")
+@patch("cloudtriage.azure_auditor.SubscriptionClient")
 def test_uses_subscription_client_with_the_credential(mock_subscription_client):
     mock_subscription_client.return_value.subscriptions.list.return_value = [
         subscription(SUB_A)
@@ -298,8 +298,8 @@ def test_subscription_id_is_trimmed():
     assert parse_subscription_id(f"  {SUB_A} ") == SUB_A
 
 
-@patch("azure_auditor.StorageManagementClient")
-@patch("azure_auditor.DefaultAzureCredential")
+@patch("cloudtriage.azure_auditor.StorageManagementClient")
+@patch("cloudtriage.azure_auditor.DefaultAzureCredential")
 def test_default_clients(mock_credential, mock_storage_client):
     mock_storage_client.return_value.storage_accounts.list.return_value = []
 

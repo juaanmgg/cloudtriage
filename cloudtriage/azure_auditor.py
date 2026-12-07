@@ -21,14 +21,14 @@ from azure.identity import DefaultAzureCredential
 from azure.mgmt.resource.subscriptions import SubscriptionClient
 from azure.mgmt.storage import StorageManagementClient
 
-from core.base import BaseAuditor
-from core.exceptions import (
+from cloudtriage.core.base import BaseAuditor
+from cloudtriage.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     CSPMError,
     ResourceAccessError,
 )
-from core.models import CloudProvider, Finding, Severity
+from cloudtriage.core.models import CloudProvider, Finding, Severity
 
 LOGGER = logging.getLogger(__name__)
 
