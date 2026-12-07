@@ -13,9 +13,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
     "command",
     [
         [sys.executable, "main.py", "--help"],
-        [sys.executable, "-m", "cspm_ligero", "--help"],
+        [sys.executable, "-m", "cloudtriage", "--help"],
     ],
-    ids=["main.py", "python -m cspm_ligero"],
+    ids=["main.py", "python -m cloudtriage"],
 )
 def test_entry_points_show_help(command):
     result = subprocess.run(
@@ -23,14 +23,14 @@ def test_entry_points_show_help(command):
     )
 
     assert result.returncode == 0, result.stderr
-    assert "usage: cspm" in result.stdout
+    assert "usage: cloudtriage" in result.stdout
 
 
 def test_version_flag_prints_version(capsys):
-    from cspm_ligero import __version__, cli
+    from cloudtriage import __version__, cli
 
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--version"])
 
     assert exit_info.value.code == 0
-    assert capsys.readouterr().out.strip() == f"cspm {__version__}"
+    assert capsys.readouterr().out.strip() == f"cloudtriage {__version__}"

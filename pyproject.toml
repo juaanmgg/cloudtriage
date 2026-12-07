@@ -3,9 +3,9 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cspm-ligero"
+name = "cloudtriage"
 dynamic = ["version"]
-description = "Lightweight, read-only CSPM for AWS and Azure: high-impact checks, no noise, CSV/JSON/PDF reports."
+description = "Read-only cloud security triage for AWS and Azure: the few misconfigurations that matter, what to fix first, no noise."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -36,7 +36,8 @@ dependencies = [
 ]
 
 [project.scripts]
-cspm = "cspm_ligero.cli:main"
+cloudtriage = "cloudtriage.cli:main"
+cspm = "cloudtriage.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/juaanmgg/cspm-ligero-aws"
@@ -44,7 +45,7 @@ Issues = "https://github.com/juaanmgg/cspm-ligero-aws/issues"
 Changelog = "https://github.com/juaanmgg/cspm-ligero-aws/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
-include = ["cspm_ligero*"]
+include = ["cloudtriage*"]
 
 [tool.setuptools.dynamic]
-version = { attr = "cspm_ligero.core.__version__" }
+version = { attr = "cloudtriage.core.__version__" }

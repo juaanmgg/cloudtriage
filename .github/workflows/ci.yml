@@ -74,11 +74,12 @@ jobs:
         run: twine check --strict dist/*
 
       # Instala la rueda en un entorno limpio, fuera del repo, y ejecuta el
-      # comando `cspm` como lo haría un usuario después de `pip install`.
-      - name: Install wheel and run cspm
+      # comando `cloudtriage` (y su alias `cspm`) como lo haría un usuario después de `pip install`.
+      - name: Install wheel and run cloudtriage
         run: |
           python -m venv /tmp/cspm-venv
           /tmp/cspm-venv/bin/pip install dist/*.whl
           cd /tmp
+          /tmp/cspm-venv/bin/cloudtriage --version
+          /tmp/cspm-venv/bin/cloudtriage --help
           /tmp/cspm-venv/bin/cspm --version
-          /tmp/cspm-venv/bin/cspm --help

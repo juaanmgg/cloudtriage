@@ -7,8 +7,8 @@ from unittest.mock import patch
 import pytest
 from fpdf import FPDF
 
-from cspm_ligero.core.exceptions import ConfigurationError
-from cspm_ligero.core.models import (
+from cloudtriage.core.exceptions import ConfigurationError
+from cloudtriage.core.models import (
     CloudProvider,
     Finding,
     ScanError,
@@ -16,7 +16,7 @@ from cspm_ligero.core.models import (
     ScanReport,
     Severity,
 )
-from cspm_ligero.reporters import CSVReporter, JSONReporter, PDFReporter
+from cloudtriage.reporters import CSVReporter, JSONReporter, PDFReporter
 
 GENERATED_AT = datetime(2026, 11, 13, 8, 30, tzinfo=UTC)
 
@@ -145,7 +145,7 @@ class RecordingFPDF(FPDF):
 
 def _pdf_texts(report: ScanReport, tmp_path) -> list[str]:
     RecordingFPDF.texts = []
-    with patch("cspm_ligero.reporters.pdf_reporter.FPDF", RecordingFPDF):
+    with patch("cloudtriage.reporters.pdf_reporter.FPDF", RecordingFPDF):
         PDFReporter().generate(report, tmp_path)
     return RecordingFPDF.texts
 
@@ -196,7 +196,7 @@ def test_pdf_font_override_must_exist(tmp_path, monkeypatch):
 
 def test_pdf_font_missing_raises_configuration_error_with_fix(monkeypatch):
     monkeypatch.delenv("CSPM_PDF_FONT", raising=False)
-    monkeypatch.setattr("cspm_ligero.reporters.pdf_reporter.FONT_CANDIDATES", ())
+    monkeypatch.setattr("cloudtriage.reporters.pdf_reporter.FONT_CANDIDATES", ())
 
     with pytest.raises(ConfigurationError) as error:
         PDFReporter._font_path()
@@ -207,13 +207,13 @@ def test_pdf_font_missing_raises_configuration_error_with_fix(monkeypatch):
 
 
 def test_cli_without_font_exits_two_but_csv_still_works(tmp_path, monkeypatch, caplog):
-    from cspm_ligero import cli as main
+    from cloudtriage import cli as main
 
     monkeypatch.delenv("CSPM_PDF_FONT", raising=False)
-    monkeypatch.setattr("cspm_ligero.reporters.pdf_reporter.FONT_CANDIDATES", ())
+    monkeypatch.setattr("cloudtriage.reporters.pdf_reporter.FONT_CANDIDATES", ())
     outcome = main.AuditOutcome(providers=[CloudProvider.AWS], checks_run=1)
 
-    with patch("cspm_ligero.cli.run_audits", return_value=outcome):
+    with patch("cloudtriage.cli.run_audits", return_value=outcome):
         assert main.main(["--format", "pdf", "--output-dir", str(tmp_path)]) == 2
         assert "fonts-dejavu-core" in caplog.text
         assert "Traceback" not in caplog.text

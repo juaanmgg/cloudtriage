@@ -8,8 +8,8 @@ import pytest
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
-from cspm_ligero.core.exceptions import AuthenticationError
-from cspm_ligero.cspm_auditor import (
+from cloudtriage.core.exceptions import AuthenticationError
+from cloudtriage.cspm_auditor import (
     AWSSecurityAuditor,
     bucket_region_from_location,
     effective_public_access_block,

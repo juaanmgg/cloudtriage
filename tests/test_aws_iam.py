@@ -5,8 +5,8 @@ import pytest
 from botocore.stub import Stubber
 from moto import mock_aws
 
-from cspm_ligero.core.exceptions import AuthenticationError, ResourceAccessError
-from cspm_ligero.cspm_auditor import (
+from cloudtriage.core.exceptions import AuthenticationError, ResourceAccessError
+from cloudtriage.cspm_auditor import (
     CREDENTIAL_REPORT_POLL_SECONDS,
     CREDENTIAL_REPORT_TIMEOUT_SECONDS,
     AWSSecurityAuditor,

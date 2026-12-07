@@ -20,7 +20,8 @@ antes de pasar a la siguiente. Calendario orientativo con 8–10 horas a la sema
 
 ## Fase A · v2.0 Lanzamiento (semanas 1–2)
 
-- [x] Paquete `cspm_ligero/`, `pyproject.toml` y comando `cspm`.
+- [x] Nombre **cloudtriage**: paquete `cloudtriage/`, `pyproject.toml` y comando `cloudtriage` (alias `cspm`).
+- [ ] Renombrar el repo a `cloudtriage` (GitHub redirige los enlaces antiguos).
 - [ ] Workflow de publicación: PyPI con Trusted Publishing e imagen en GHCR al crear un tag.
 - [ ] README en inglés (con `README.es.md`), inicio rápido de tres comandos e informe de ejemplo anonimizado.
 - [ ] Tag y release 2.0.0 en GitHub con el CHANGELOG.

@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-from cspm_ligero.core.models import ScanReport
+from cloudtriage.core.models import ScanReport
 
 REPORT_PREFIX = "reporte_seguridad"
 

@@ -5,14 +5,14 @@ from unittest.mock import patch
 
 import pytest
 
-from cspm_ligero import cli as main
-from cspm_ligero import core
-from cspm_ligero.core.exceptions import (
+from cloudtriage import cli as main
+from cloudtriage import core
+from cloudtriage.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     ResourceAccessError,
 )
-from cspm_ligero.core.models import CloudProvider, Finding, ScanError, Severity
+from cloudtriage.core.models import CloudProvider, Finding, ScanError, Severity
 
 
 def make_finding(severity: Severity = Severity.HIGH) -> Finding:
@@ -52,8 +52,8 @@ def test_build_parser_uses_phase_three_defaults():
 
 def test_main_provider_flag_selects_requested_provider():
     with (
-        patch("cspm_ligero.cli.run_audits", return_value=outcome()) as run_audits,
-        patch("cspm_ligero.cli.generate_reports", return_value=[]),
+        patch("cloudtriage.cli.run_audits", return_value=outcome()) as run_audits,
+        patch("cloudtriage.cli.generate_reports", return_value=[]),
     ):
         assert main.main(["--provider", "azure"]) == 0
 
@@ -62,8 +62,8 @@ def test_main_provider_flag_selects_requested_provider():
 
 def test_main_dispatches_only_csv_report(tmp_path):
     with (
-        patch("cspm_ligero.cli.run_audits", return_value=outcome([make_finding()])),
-        patch("cspm_ligero.cli.generate_reports") as generate_reports,
+        patch("cloudtriage.cli.run_audits", return_value=outcome([make_finding()])),
+        patch("cloudtriage.cli.generate_reports") as generate_reports,
     ):
         assert main.main(["--format", "csv", "--output-dir", str(tmp_path)]) == 0
 
@@ -85,10 +85,10 @@ def test_filter_findings_keeps_finding_objects():
 def test_fail_on_severity_returns_one_when_threshold_is_reached(tmp_path):
     with (
         patch(
-            "cspm_ligero.cli.run_audits",
+            "cloudtriage.cli.run_audits",
             return_value=outcome([make_finding(Severity.CRITICAL)]),
         ),
-        patch("cspm_ligero.cli.generate_reports"),
+        patch("cloudtriage.cli.generate_reports"),
     ):
         assert (
             main.main(
@@ -107,8 +107,8 @@ def test_fail_on_severity_returns_one_when_threshold_is_reached(tmp_path):
 
 def test_dry_run_validates_credentials_without_auditing():
     with (
-        patch("cspm_ligero.cli.validate_credentials") as validate_credentials,
-        patch("cspm_ligero.cli.run_audits") as run_audits,
+        patch("cloudtriage.cli.validate_credentials") as validate_credentials,
+        patch("cloudtriage.cli.run_audits") as run_audits,
     ):
         assert main.main(["--dry-run", "--verbose"]) == 0
 
@@ -118,7 +118,7 @@ def test_dry_run_validates_credentials_without_auditing():
 
 def test_authentication_error_returns_two():
     with patch(
-        "cspm_ligero.cli.run_audits",
+        "cloudtriage.cli.run_audits",
         side_effect=AuthenticationError("credenciales inválidas"),
     ):
         assert main.main([]) == 2
@@ -138,7 +138,7 @@ def test_authentication_error_returns_two():
     ],
 )
 def test_expected_errors_exit_two_without_traceback(error, capsys, caplog):
-    with patch("cspm_ligero.cli.run_audits", side_effect=error):
+    with patch("cloudtriage.cli.run_audits", side_effect=error):
         assert main.main([]) == 2
 
     captured = capsys.readouterr()
@@ -148,7 +148,7 @@ def test_expected_errors_exit_two_without_traceback(error, capsys, caplog):
 
 def test_verbose_includes_traceback_for_expected_errors(caplog):
     with patch(
-        "cspm_ligero.cli.run_audits", side_effect=ConfigurationError("falta configuración")
+        "cloudtriage.cli.run_audits", side_effect=ConfigurationError("falta configuración")
     ):
         assert main.main(["--verbose"]) == 2
 
@@ -157,7 +157,7 @@ def test_verbose_includes_traceback_for_expected_errors(caplog):
 
 def test_dry_run_configuration_error_exits_two(caplog):
     with patch(
-        "cspm_ligero.cli.validate_credentials", side_effect=ConfigurationError("sin suscripción")
+        "cloudtriage.cli.validate_credentials", side_effect=ConfigurationError("sin suscripción")
     ):
         assert main.main(["--dry-run"]) == 2
 
@@ -166,9 +166,9 @@ def test_dry_run_configuration_error_exits_two(caplog):
 
 def test_report_generation_configuration_error_exits_two(tmp_path, caplog):
     with (
-        patch("cspm_ligero.cli.run_audits", return_value=outcome([make_finding()])),
+        patch("cloudtriage.cli.run_audits", return_value=outcome([make_finding()])),
         patch(
-            "cspm_ligero.cli.generate_reports",
+            "cloudtriage.cli.generate_reports",
             side_effect=ConfigurationError("No se encontró una fuente"),
         ),
     ):
@@ -180,7 +180,7 @@ def test_report_generation_configuration_error_exits_two(tmp_path, caplog):
 def test_unwritable_output_dir_exits_two(tmp_path, caplog):
     blocker = tmp_path / "fichero"
     blocker.write_text("no soy un directorio")
-    with patch("cspm_ligero.cli.run_audits", return_value=outcome([make_finding()])):
+    with patch("cloudtriage.cli.run_audits", return_value=outcome([make_finding()])):
         assert main.main(["--output-dir", str(blocker / "reportes")]) == 2
 
     assert "Error de E/S" in caplog.text
@@ -188,7 +188,7 @@ def test_unwritable_output_dir_exits_two(tmp_path, caplog):
 
 
 def test_no_findings_exits_zero(tmp_path):
-    with patch("cspm_ligero.cli.run_audits", return_value=outcome()):
+    with patch("cloudtriage.cli.run_audits", return_value=outcome()):
         assert main.main(["--output-dir", str(tmp_path)]) == 0
 
     # Los reportes se generan aunque no haya hallazgos (evidencia del escaneo).
@@ -222,7 +222,7 @@ def test_azure_without_subscription_lists_all(monkeypatch):
 
 def test_build_auditors_passes_azure_subscription(monkeypatch):
     monkeypatch.delenv("AZURE_SUBSCRIPTION_ID", raising=False)
-    with patch("cspm_ligero.cli.AzureSecurityAuditor") as azure_auditor:
+    with patch("cloudtriage.cli.AzureSecurityAuditor") as azure_auditor:
         auditors = main.build_auditors("azure", None, SUBSCRIPTION)
 
     azure_auditor.assert_called_once_with(subscription_ids=[SUBSCRIPTION])
@@ -231,7 +231,7 @@ def test_build_auditors_passes_azure_subscription(monkeypatch):
 
 def test_invalid_azure_subscription_exits_two(monkeypatch, caplog):
     monkeypatch.delenv("AZURE_SUBSCRIPTION_ID", raising=False)
-    with patch("cspm_ligero.azure_auditor.DefaultAzureCredential"):
+    with patch("cloudtriage.azure_auditor.DefaultAzureCredential"):
         assert main.main(["--provider", "azure", "--azure-subscription", "x"]) == 2
 
     assert "Id de suscripción de Azure inválido" in caplog.text
@@ -239,7 +239,7 @@ def test_invalid_azure_subscription_exits_two(monkeypatch, caplog):
 
 
 def test_dry_run_forwards_azure_subscription():
-    with patch("cspm_ligero.cli.validate_credentials") as validate_credentials:
+    with patch("cloudtriage.cli.validate_credentials") as validate_credentials:
         args = ["--dry-run", "--provider", "azure", "--azure-subscription", "s"]
         assert main.main(args) == 0
 
@@ -249,8 +249,8 @@ def test_dry_run_forwards_azure_subscription():
 def test_validate_credentials_checks_each_provider(monkeypatch):
     monkeypatch.setenv("AZURE_SUBSCRIPTION_ID", SUBSCRIPTION)
     with (
-        patch("cspm_ligero.cli.AWSSecurityAuditor") as aws_auditor,
-        patch("cspm_ligero.cli.AzureSecurityAuditor") as azure_auditor,
+        patch("cloudtriage.cli.AWSSecurityAuditor") as aws_auditor,
+        patch("cloudtriage.cli.AzureSecurityAuditor") as azure_auditor,
     ):
         main.validate_credentials("all")
 
@@ -268,7 +268,7 @@ PARTIAL = ScanError(CloudProvider.AWS, "public-s3", "bucket-x", "AccessDenied")
 
 def test_partial_errors_reach_reports_and_summary(tmp_path, capsys):
     with patch(
-        "cspm_ligero.cli.run_audits",
+        "cloudtriage.cli.run_audits",
         return_value=outcome([make_finding(Severity.CRITICAL)], [PARTIAL]),
     ):
         assert main.main(["--format", "json", "--output-dir", str(tmp_path)]) == 0
@@ -281,13 +281,13 @@ def test_partial_errors_reach_reports_and_summary(tmp_path, capsys):
 
 
 def test_partial_errors_do_not_change_exit_code(tmp_path):
-    with patch("cspm_ligero.cli.run_audits", return_value=outcome([], [PARTIAL])):
+    with patch("cloudtriage.cli.run_audits", return_value=outcome([], [PARTIAL])):
         assert main.main(["--format", "csv", "--output-dir", str(tmp_path)]) == 0
 
 
 def test_partial_errors_keep_fail_on_severity_exit_code(tmp_path):
     with patch(
-        "cspm_ligero.cli.run_audits",
+        "cloudtriage.cli.run_audits",
         return_value=outcome(
             [make_finding(Severity.CRITICAL)], [PARTIAL], checks_failed=2
         ),
@@ -297,7 +297,7 @@ def test_partial_errors_keep_fail_on_severity_exit_code(tmp_path):
 
 
 def test_fail_on_errors_exits_two_with_partial_errors(tmp_path, caplog):
-    with patch("cspm_ligero.cli.run_audits", return_value=outcome([], [PARTIAL])):
+    with patch("cloudtriage.cli.run_audits", return_value=outcome([], [PARTIAL])):
         args = ["--format", "json", "--fail-on-errors"]
         assert main.main([*args, "--output-dir", str(tmp_path)]) == 2
 
@@ -310,7 +310,7 @@ def test_fail_on_errors_exits_two_with_partial_errors(tmp_path, caplog):
     ("findings", "expected"), [([], 0), ([make_finding(Severity.CRITICAL)], 1)]
 )
 def test_fail_on_errors_without_errors_keeps_exit_code(tmp_path, findings, expected):
-    with patch("cspm_ligero.cli.run_audits", return_value=outcome(findings, [])):
+    with patch("cloudtriage.cli.run_audits", return_value=outcome(findings, [])):
         args = ["--format", "csv", "--fail-on-errors", "--fail-on-severity", "CRITICAL"]
         assert main.main([*args, "--output-dir", str(tmp_path)]) == expected
 
@@ -318,7 +318,7 @@ def test_fail_on_errors_without_errors_keeps_exit_code(tmp_path, findings, expec
 def test_fail_on_severity_takes_precedence_over_fail_on_errors(tmp_path):
     """Un CRITICAL real (1) no queda oculto tras un error parcial (2)."""
     with patch(
-        "cspm_ligero.cli.run_audits",
+        "cloudtriage.cli.run_audits",
         return_value=outcome([make_finding(Severity.CRITICAL)], [PARTIAL]),
     ):
         args = ["--format", "csv", "--fail-on-errors", "--fail-on-severity", "CRITICAL"]
@@ -327,7 +327,7 @@ def test_fail_on_severity_takes_precedence_over_fail_on_errors(tmp_path):
 
 def test_all_checks_failed_exits_two_and_still_writes_reports(tmp_path, caplog):
     with patch(
-        "cspm_ligero.cli.run_audits",
+        "cloudtriage.cli.run_audits",
         return_value=outcome([], [PARTIAL], checks_run=3, checks_failed=3),
     ):
         assert main.main(["--format", "json", "--output-dir", str(tmp_path)]) == 2
@@ -374,7 +374,7 @@ def test_run_audits_aggregates_auditors():
         StubAuditor(CloudProvider.AWS, [make_finding()], [PARTIAL], ["a", "b"], ["a"]),
         StubAuditor(CloudProvider.AZURE, [], [], ["c"], ["c"]),
     ]
-    with patch("cspm_ligero.cli.build_auditors", return_value=auditors):
+    with patch("cloudtriage.cli.build_auditors", return_value=auditors):
         result = main.run_audits("all")
 
     assert len(result.findings) == 1
@@ -393,8 +393,8 @@ def test_run_audits_aggregates_auditors():
 
 def test_regions_flag_is_parsed_and_forwarded(tmp_path):
     with (
-        patch("cspm_ligero.cli.run_audits", return_value=outcome()) as run_audits,
-        patch("cspm_ligero.cli.generate_reports", return_value=[]),
+        patch("cloudtriage.cli.run_audits", return_value=outcome()) as run_audits,
+        patch("cloudtriage.cli.generate_reports", return_value=[]),
     ):
         args = ["--regions", "eu-west-1, us-east-1", "--output-dir", str(tmp_path)]
         assert main.main(args) == 0
@@ -403,7 +403,7 @@ def test_regions_flag_is_parsed_and_forwarded(tmp_path):
 
 
 def test_invalid_regions_exit_two_without_calling_aws(caplog):
-    with patch("cspm_ligero.cli.run_audits") as run_audits:
+    with patch("cloudtriage.cli.run_audits") as run_audits:
         assert main.main(["--regions", "eu_west_1"]) == 2
 
     run_audits.assert_not_called()
@@ -462,8 +462,8 @@ def test_parser_rejects_unknown_severity(flag, capsys):
 def test_legacy_min_severity_end_to_end(tmp_path, caplog):
     findings = [make_finding(Severity.CRITICAL), make_finding(Severity.LOW)]
     with (
-        patch("cspm_ligero.cli.run_audits", return_value=outcome(findings)),
-        patch("cspm_ligero.cli.generate_reports", return_value=[]) as generate_reports,
+        patch("cloudtriage.cli.run_audits", return_value=outcome(findings)),
+        patch("cloudtriage.cli.generate_reports", return_value=[]) as generate_reports,
     ):
         args = ["--min-severity", "Alto", "--output-dir", str(tmp_path)]
         assert main.main(args) == 0
@@ -475,8 +475,8 @@ def test_legacy_min_severity_end_to_end(tmp_path, caplog):
 
 def test_legacy_fail_on_severity_is_accepted(tmp_path):
     with (
-        patch("cspm_ligero.cli.run_audits", return_value=outcome([make_finding(Severity.HIGH)])),
-        patch("cspm_ligero.cli.generate_reports", return_value=[]),
+        patch("cloudtriage.cli.run_audits", return_value=outcome([make_finding(Severity.HIGH)])),
+        patch("cloudtriage.cli.generate_reports", return_value=[]),
     ):
         args = ["--fail-on-severity", "Alto", "--output-dir", str(tmp_path)]
         assert main.main(args) == 1

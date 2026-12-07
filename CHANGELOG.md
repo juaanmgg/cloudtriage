@@ -68,10 +68,11 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
-- **Instalación con `pip` y comando `cspm`.** El proyecto se empaqueta como
-  `cspm-ligero` (`pyproject.toml`): `pip install .` (o `pipx install .`) instala
-  el comando `cspm`, con las mismas opciones que `python main.py`, que sigue
-  funcionando desde un clon. También vale `python -m cspm_ligero`.
+- **Nuevo nombre: cloudtriage.** El proyecto se empaqueta como `cloudtriage`
+  (`pyproject.toml`): `pip install .` (o `pipx install .`) instala el comando
+  `cloudtriage`, con las mismas opciones que `python main.py`, que sigue
+  funcionando desde un clon. `cspm` queda como alias del comando y también vale
+  `python -m cloudtriage`.
 - `--version`: muestra la versión instalada.
 
 - Nuevo check `cloudtrail-disabled` (CIS AWS 3.1): HIGH si la cuenta no tiene

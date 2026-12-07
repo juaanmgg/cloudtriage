@@ -73,28 +73,28 @@ obtienen con `DefaultAzureCredential` (`az login`, variables `AZURE_CLIENT_ID` /
 ## 🛠️ Uso de la CLI
 
 ```bash
-# Instalación desde el repositorio (instala el comando `cspm`).
+# Instalación desde el repositorio (instala el comando `cloudtriage`, alias `cspm`).
 # Con pipx queda aislado del resto de paquetes: pipx install .
 pip install .
 
 # Ejecución por defecto (AWS, todas las regiones, todos los formatos y severidades)
-cspm
+cloudtriage
 
 # AWS limitado a dos regiones, fallando (código 1) si hay hallazgos CRITICAL
-cspm --regions eu-west-1,us-east-1 --fail-on-severity CRITICAL
+cloudtriage --regions eu-west-1,us-east-1 --fail-on-severity CRITICAL
 
 # Una suscripción de Azure, solo hallazgos críticos, en PDF
 AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" \
-  cspm --provider azure --min-severity CRITICAL --format pdf
+  cloudtriage --provider azure --min-severity CRITICAL --format pdf
 
 # AWS y Azure, con los reportes en una carpeta específica
-cspm --provider all --output-dir ./reportes
+cloudtriage --provider all --output-dir ./reportes
 
 # Validar credenciales sin auditar
-cspm --provider all --dry-run
+cloudtriage --provider all --dry-run
 ```
 
-Desde un clon sin instalar, `python main.py` (o `python -m cspm_ligero`) acepta las
+Desde un clon sin instalar, `python main.py` (o `python -m cloudtriage`) acepta las
 mismas opciones, después de `pip install -r requirements.txt`.
 
 ## 📋 Opciones de la CLI

@@ -9,12 +9,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from cspm_ligero.azure_auditor import AzureSecurityAuditor
-from cspm_ligero.core import __version__
-from cspm_ligero.core.base import BaseAuditor
-from cspm_ligero.core.exceptions import CSPMError
-from cspm_ligero.core.logger import setup_logging
-from cspm_ligero.core.models import (
+from cloudtriage.azure_auditor import AzureSecurityAuditor
+from cloudtriage.core import __version__
+from cloudtriage.core.base import BaseAuditor
+from cloudtriage.core.exceptions import CSPMError
+from cloudtriage.core.logger import setup_logging
+from cloudtriage.core.models import (
     CloudProvider,
     Finding,
     ScanError,
@@ -22,9 +22,9 @@ from cspm_ligero.core.models import (
     ScanReport,
     Severity,
 )
-from cspm_ligero.cspm_auditor import AWSSecurityAuditor, parse_regions
-from cspm_ligero.reporters import CSVReporter, JSONReporter, PDFReporter
-from cspm_ligero.reporters.base import BaseReporter
+from cloudtriage.cspm_auditor import AWSSecurityAuditor, parse_regions
+from cloudtriage.reporters import CSVReporter, JSONReporter, PDFReporter
+from cloudtriage.reporters.base import BaseReporter
 
 # Valores antiguos en español: se siguen aceptando con un aviso de deprecación.
 LEGACY_SEVERITIES = {
@@ -54,7 +54,7 @@ LOGGER = logging.getLogger(__name__)
 def build_parser() -> argparse.ArgumentParser:
     """Construye el parser de argumentos de la CLI."""
     parser = argparse.ArgumentParser(
-        prog="cspm",
+        prog="cloudtriage",
         description="Auditoría de seguridad CSPM para AWS y Azure.",
     )
     parser.add_argument(

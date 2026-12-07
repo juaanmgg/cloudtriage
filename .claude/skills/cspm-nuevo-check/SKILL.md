@@ -15,8 +15,8 @@ Escribe y confirma con el usuario:
 - **Alcance**: global, por región (`self.resolve_regions()`) o por suscripción.
 
 ## 2. Implementación
-- AWS: método `check_<nombre>(self) -> Iterator[Finding]` en `cspm_ligero/cspm_auditor.py`, registrado en `audit()` con `yield from self.run_check("<check>", self.check_<nombre>)`.
-- Azure: lo mismo en `cspm_ligero/azure_auditor.py`, recorriendo `self.resolve_subscriptions()`.
+- AWS: método `check_<nombre>(self) -> Iterator[Finding]` en `cloudtriage/cspm_auditor.py`, registrado en `audit()` con `yield from self.run_check("<check>", self.check_<nombre>)`.
+- Azure: lo mismo en `cloudtriage/azure_auditor.py`, recorriendo `self.resolve_subscriptions()`.
 - Clientes con `self._client(servicio, región)`. Usa paginadores siempre.
 - Regional: `ThreadPoolExecutor(max_workers=MAX_WORKERS)`, como hace `check_open_ports`.
 - Error en un recurso o región → `self.handle_resource_error(check, recurso, error)`. Si falla todo → `raise ResourceAccessError(...)`.
