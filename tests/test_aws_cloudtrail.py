@@ -5,9 +5,9 @@ import pytest
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
-from core.exceptions import AuthenticationError
-from core.models import Severity
-from cspm_auditor import (
+from cspm_ligero.core.exceptions import AuthenticationError
+from cspm_ligero.core.models import Severity
+from cspm_ligero.cspm_auditor import (
     CHECK_CLOUDTRAIL,
     READ_WRITE_ALL,
     AWSSecurityAuditor,

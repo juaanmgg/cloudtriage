@@ -68,6 +68,12 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- **Instalación con `pip` y comando `cspm`.** El proyecto se empaqueta como
+  `cspm-ligero` (`pyproject.toml`): `pip install .` (o `pipx install .`) instala
+  el comando `cspm`, con las mismas opciones que `python main.py`, que sigue
+  funcionando desde un clon. También vale `python -m cspm_ligero`.
+- `--version`: muestra la versión instalada.
+
 - Nuevo check `cloudtrail-disabled` (CIS AWS 3.1): HIGH si la cuenta no tiene
   ninguna trail multirregión activa y MEDIUM si la tiene pero no registra todos
   los eventos de gestión de lectura y escritura. Cuentan las trails de

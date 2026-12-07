@@ -5,6 +5,10 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | Posicionamiento: pocos checks de alto impacto, cero falsos positivos e informe para no expertos y para consultores. Confirmado por Juan. | Prowler ya da gratis más de 2.500 checks y el marco ENS; competir en cantidad es perder. El hueco está en entender el resultado y saber qué arreglar primero. |
+| 2026-12 | El inglés pasa a ser idioma de primera: README y página de PyPI en inglés (con versión en español) en la fase A y `--lang en\|es` para la CLI y los reportes en la fase B. | Decisión de Juan: el inglés es el idioma universal y limitar el público al español frena el crecimiento. |
+| 2026-12 | El código vive en el paquete `cspm_ligero/` y se publica en PyPI como `cspm-ligero`, con el comando `cspm`. `main.py` en la raíz queda como atajo. | Instalar módulos sueltos llamados `core` o `reporters` en `site-packages` chocaría con otros paquetes. El atajo mantiene `python main.py`, Docker y el workflow semanal sin cambios. |
+| 2026-12 | `pyproject.toml` declara solo las dependencias directas con rangos compatibles (`>=probada,<siguiente mayor`); `requirements.txt` sigue con versiones exactas para CI y Docker. | Fijar versiones exactas en un paquete de PyPI rompe la instalación junto a otros paquetes. El CI y la imagen siguen siendo reproducibles. |
 | 2026-12 | Versión mínima: Python 3.11 (antes 3.10). | Python 3.10 llegó al final de su vida en octubre de 2026 y dependencias como `fpdf2`, `fonttools` y `pycparser` ya lo han abandonado. Mantenerlo obligaría a congelar versiones con `ignore` en Dependabot. |
 | 2026-12 | El roadmap y las decisiones viven en el repo (`docs/`), no en un proyecto de Claude. | El roadmap anterior se perdió al borrar el proyecto donde estaba. El repo es lo único que perdura. |
 | 2026-12 | Flujo de trabajo: una tarea = una rama = un PR, con CI obligatorio; el merge lo hace Juan. | Sustituye al flujo de copiar prompts entre un Claude «arquitecto» y otro «ejecutor»: el mismo Claude que lee el código planifica, implementa y abre el PR, y los tests deciden. |

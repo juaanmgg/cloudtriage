@@ -3,7 +3,7 @@
 import csv
 from pathlib import Path
 
-from core.models import Finding, ScanReport
+from cspm_ligero.core.models import Finding, ScanReport
 
 from .base import BaseReporter
 

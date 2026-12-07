@@ -6,14 +6,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from core.base import WHOLE_CHECK, BaseAuditor
-from core.exceptions import (
+from cspm_ligero.core.base import WHOLE_CHECK, BaseAuditor
+from cspm_ligero.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     CSPMError,
     ResourceAccessError,
 )
-from core.models import CloudProvider, Finding, ScanError, Severity
+from cspm_ligero.core.models import CloudProvider, Finding, ScanError, Severity
 
 
 class SDKError(Exception):

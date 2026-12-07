@@ -21,14 +21,14 @@ from azure.identity import DefaultAzureCredential
 from azure.mgmt.resource.subscriptions import SubscriptionClient
 from azure.mgmt.storage import StorageManagementClient
 
-from core.base import BaseAuditor
-from core.exceptions import (
+from cspm_ligero.core.base import BaseAuditor
+from cspm_ligero.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     CSPMError,
     ResourceAccessError,
 )
-from core.models import CloudProvider, Finding, Severity
+from cspm_ligero.core.models import CloudProvider, Finding, Severity
 
 LOGGER = logging.getLogger(__name__)
 

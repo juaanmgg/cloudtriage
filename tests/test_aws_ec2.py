@@ -7,8 +7,8 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from moto import mock_aws
 
-from core.exceptions import AuthenticationError, ConfigurationError
-from cspm_auditor import (
+from cspm_ligero.core.exceptions import AuthenticationError, ConfigurationError
+from cspm_ligero.cspm_auditor import (
     AWS_CLIENT_CONFIG,
     AWSSecurityAuditor,
     parse_regions,

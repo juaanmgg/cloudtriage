@@ -22,14 +22,14 @@ from botocore.exceptions import (
     PartialCredentialsError,
 )
 
-from core.base import BaseAuditor
-from core.exceptions import (
+from cspm_ligero.core.base import BaseAuditor
+from cspm_ligero.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     CSPMError,
     ResourceAccessError,
 )
-from core.models import CloudProvider, Finding, Severity
+from cspm_ligero.core.models import CloudProvider, Finding, Severity
 
 LOGGER = logging.getLogger(__name__)
 AWS_CLIENT_CONFIG = Config(

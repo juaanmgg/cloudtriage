@@ -15,12 +15,12 @@ from botocore.exceptions import (
     ProfileNotFound,
 )
 
-from core.exceptions import (
+from cspm_ligero.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
     ResourceAccessError,
 )
-from cspm_auditor import AWSSecurityAuditor, CloudSecurityAuditor
+from cspm_ligero.cspm_auditor import AWSSecurityAuditor, CloudSecurityAuditor
 
 
 def client_error(code: str, operation: str = "Operation") -> ClientError:
@@ -225,7 +225,7 @@ def test_check_credentials_without_network_is_resource_error(fake_session):
 
 
 def test_cli_with_missing_profile_exits_two_without_traceback(monkeypatch, caplog):
-    import main
+    from cspm_ligero import cli as main
 
     monkeypatch.setenv("AWS_PROFILE", "perfil-que-no-existe")
     monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)

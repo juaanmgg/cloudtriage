@@ -6,3 +6,5 @@ pytest-cov==7.1.0
 ruff==0.17.6
 mypy==2.4.1
 moto[ec2,iam,s3,s3control,sts]==5.2.6
+build==1.6.1
+twine==7.0.0

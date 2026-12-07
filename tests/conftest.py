@@ -37,7 +37,7 @@ class FakeSession:
 @pytest.fixture(autouse=True)
 def no_real_sleep_in_auditor(monkeypatch):
     """Falla en vez de esperar si el auditor llama al time.sleep real."""
-    import cspm_auditor
+    from cspm_ligero import cspm_auditor
 
     def forbidden_sleep(seconds):
         raise AssertionError(

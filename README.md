@@ -73,25 +73,29 @@ obtienen con `DefaultAzureCredential` (`az login`, variables `AZURE_CLIENT_ID` /
 ## 🛠️ Uso de la CLI
 
 ```bash
-# Instalación de dependencias de ejecución
-pip install -r requirements.txt
+# Instalación desde el repositorio (instala el comando `cspm`).
+# Con pipx queda aislado del resto de paquetes: pipx install .
+pip install .
 
 # Ejecución por defecto (AWS, todas las regiones, todos los formatos y severidades)
-python main.py
+cspm
 
 # AWS limitado a dos regiones, fallando (código 1) si hay hallazgos CRITICAL
-python main.py --regions eu-west-1,us-east-1 --fail-on-severity CRITICAL
+cspm --regions eu-west-1,us-east-1 --fail-on-severity CRITICAL
 
 # Una suscripción de Azure, solo hallazgos críticos, en PDF
 AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" \
-  python main.py --provider azure --min-severity CRITICAL --format pdf
+  cspm --provider azure --min-severity CRITICAL --format pdf
 
 # AWS y Azure, con los reportes en una carpeta específica
-python main.py --provider all --output-dir ./reportes
+cspm --provider all --output-dir ./reportes
 
 # Validar credenciales sin auditar
-python main.py --provider all --dry-run
+cspm --provider all --dry-run
 ```
+
+Desde un clon sin instalar, `python main.py` (o `python -m cspm_ligero`) acepta las
+mismas opciones, después de `pip install -r requirements.txt`.
 
 ## 📋 Opciones de la CLI
 
@@ -107,6 +111,7 @@ python main.py --provider all --dry-run
 | `--fail-on-errors` | Flag | Desactivado | Devuelve 2 si hubo errores parciales (algún recurso, región o check sin auditar) |
 | `--dry-run` | Flag | Desactivado | Valida credenciales sin auditar recursos |
 | `--verbose`, `-v` | Flag | Desactivado | Logging detallado y traza completa de los errores |
+| `--version` | Flag | — | Muestra la versión instalada y sale |
 
 Los valores antiguos en español (`Crítico`, `Alto`, `Medio`, `Bajo`, `Todos`) se
 siguen aceptando en `--min-severity` y `--fail-on-severity`, pero están obsoletos:
