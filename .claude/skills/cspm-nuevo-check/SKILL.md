@@ -1,9 +1,9 @@
 ---
 name: "cspm-nuevo-check"
-description: "Añadir un check de seguridad nuevo (AWS o Azure) al repo cspm-ligero-aws: código, tests, permisos, README y CHANGELOG."
+description: "Añadir un check de seguridad nuevo (AWS o Azure) al repo cloudtriage: código, tests, permisos, README y CHANGELOG."
 ---
 
-# Añadir un check nuevo a cspm-ligero-aws
+# Añadir un check nuevo a cloudtriage
 
 Lee primero `CLAUDE.md` del repo (modelo de errores y convenciones). Sigue estos pasos en orden y no te saltes ninguno.
 
@@ -38,7 +38,7 @@ Ojo con los valores por defecto de `moto`: no siempre coinciden con AWS (por eje
 Un check de cuenta (no de recurso) usa el id de cuenta como `resource-id`: `aws-<check-id>-<account-id>`.
 
 ## 4. Documentación
-- README: fila en la tabla de checks (proveedor, id, severidad, qué detecta) y acciones nuevas en la tabla de permisos mínimos.
+- README (`README.md` en inglés y `README.es.md` en español, los dos): fila en la tabla de checks (proveedor, id, severidad, qué detecta) y acciones nuevas en la tabla de permisos mínimos.
 - CHANGELOG: entrada en `### Añadido` de la versión sin publicar.
 
 ## 5. Verificación

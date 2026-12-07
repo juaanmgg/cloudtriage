@@ -24,7 +24,8 @@ antes de pasar a la siguiente. Calendario orientativo con 8–10 horas a la sema
 - [ ] Renombrar el repo a `cloudtriage` (GitHub redirige los enlaces antiguos).
 - [x] Workflow de publicación: PyPI con Trusted Publishing e imagen en GHCR al crear un tag.
 - [ ] Configurar el Trusted Publisher en PyPI y el entorno `pypi` en GitHub (Juan).
-- [ ] README en inglés (con `README.es.md`), inicio rápido de tres comandos e informe de ejemplo anonimizado.
+- [x] README en inglés (con `README.es.md`) e inicio rápido de tres comandos.
+- [ ] Informe de ejemplo anonimizado en el README.
 - [ ] Tag y release 2.0.0 en GitHub con el CHANGELOG.
 
 Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.

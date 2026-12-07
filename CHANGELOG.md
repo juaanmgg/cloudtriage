@@ -76,6 +76,8 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - `--version`: muestra la versión instalada.
 - Cada versión se publica en PyPI (`pip install cloudtriage`) y como imagen
   Docker en `ghcr.io/juaanmgg/cloudtriage`.
+- README en inglés (`README.md`, también la página de PyPI) y en español
+  (`README.es.md`).
 
 - Nuevo check `cloudtrail-disabled` (CIS AWS 3.1): HIGH si la cuenta no tiene
   ninguna trail multirregión activa y MEDIUM si la tiene pero no registra todos

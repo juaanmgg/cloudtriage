@@ -1,4 +1,4 @@
-# CLAUDE.md — cspm-ligero-aws
+# CLAUDE.md — cloudtriage
 
 CSPM ligero de línea de comandos: audita malas configuraciones de seguridad en **AWS** y
 **Azure** (solo lectura) y genera reportes CSV, JSON y PDF. Python 3.11+, licencia MIT.
@@ -21,6 +21,10 @@ El código vive en el paquete `cloudtriage/` (`cli.py`, `cspm_auditor.py`, `azur
 
 Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) deben pasar.
 Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.
+
+## Documentación
+`README.md` está en inglés y es también la página de PyPI (por eso sus enlaces son absolutos);
+`README.es.md` es la versión en español. Cualquier cambio de checks, flags o permisos va en los dos.
 
 ## Publicar una versión
 1. PR que sube `__version__` en `cloudtriage/core/__init__.py` y pone fecha a la sección del

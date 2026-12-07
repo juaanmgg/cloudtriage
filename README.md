@@ -1,278 +1,157 @@
 <div align="center">
 
-# Multi-Cloud Lightweight CSPM (Cloud Security Posture Management)
+# cloudtriage
+
+**English · [Español](https://github.com/juaanmgg/cloudtriage/blob/main/README.es.md)**
+
+Read-only security triage for **AWS** and **Azure**.
+The few misconfigurations that matter, what to fix first, and no noise.
 
 </div>
 
 ---
 
-Una herramienta CLI de auditoría de seguridad automatizada diseñada para identificar malas configuraciones en entornos **AWS** y **Azure**. Ideal para integraciones en pipelines de DevSecOps y revisiones continuas de infraestructura.
+Most cloud security scanners run hundreds of checks and hand you hundreds of findings.
+cloudtriage does the opposite: a short list of high-impact checks, each one tuned for
+**zero false positives**, so that a small team without a security specialist (or the
+consultant auditing them) can read the result and act on it in minutes.
 
-## 🎯 Checks
+- **Read-only.** Every call is a `Describe*`, `Get*` or `List*` covered by the AWS
+  managed policy `SecurityAudit` or the Azure built-in role `Reader`.
+- **No false alarms.** Account-level settings that cancel a risk are taken into account
+  before raising it (for example S3 Block Public Access or Azure `allowBlobPublicAccess`).
+- **Never fails silently.** If a bucket, region or subscription can't be read, the audit
+  keeps going and the gap is reported, instead of aborting or hiding it.
+- **Built for pipelines.** CSV, JSON and PDF reports, stable finding ids and exit codes
+  for CI.
 
-| Proveedor | Check | Severidad | Qué detecta |
+> **Language note:** the CLI messages and report texts are in Spanish today. English
+> output (`--lang en`) is planned for v2.1; see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
+
+## Quick start
+
+```bash
+pipx install cloudtriage              # or: pip install cloudtriage
+cloudtriage --provider all --dry-run  # check credentials without auditing
+cloudtriage --provider all            # audit AWS and Azure and write the reports
+```
+
+Requires Python 3.11+. Credentials are picked up the usual way: `aws configure`, SSO,
+environment variables or a role for AWS; `az login`, a service principal or a managed
+identity for Azure. Prefer Docker? See [Docker](#docker).
+
+## What it checks
+
+| Provider | Check | Severity | What it finds |
 | :--- | :--- | :--- | :--- |
-| AWS | `root-mfa` | CRITICAL | Cuenta raíz sin MFA (credential report de IAM). |
-| AWS | `iam-mfa` | HIGH | Usuarios IAM **con contraseña de consola** y sin MFA. Los usuarios solo programáticos no se marcan. |
-| AWS | `open-ssh` | CRITICAL | Security Groups con el puerto 22 abierto a `0.0.0.0/0` o `::/0`, en **todas las regiones habilitadas**. |
-| AWS | `open-rdp` | CRITICAL | Ídem para el puerto 3389 (RDP). |
-| AWS | `s3-public-policy` | CRITICAL | Bucket público por su política (`GetBucketPolicyStatus`), salvo que `RestrictPublicBuckets` esté activo en la cuenta o en el bucket: en ese caso la política solo da acceso a la propia cuenta y el bucket se reporta como `s3-public-access-block`. |
-| AWS | `s3-public-access-block` | MEDIUM | Bucket sin Block Public Access efectivo (cuenta + bucket) aunque no sea público. Si la cuenta tiene las 4 opciones activadas no se reporta ningún bucket. |
-| AWS | `cloudtrail-disabled` | HIGH / MEDIUM | La cuenta no tiene ninguna trail multirregión activa (HIGH), o la que tiene no registra todos los eventos de gestión de lectura y escritura (MEDIUM). Cuentan las trails de organización. Control CIS AWS 3.1. |
-| Azure | `account-public` | HIGH | Storage Account que no deshabilita el acceso anónimo a blobs: `allowBlobPublicAccess` a `true` o sin definir (el script de remediación y la Azure Policy de Microsoft tratan el valor sin definir como no conforme). |
-| Azure | `container-public` | CRITICAL / HIGH | Contenedor con acceso público `Blob` o `Container`. CRITICAL si la cuenta lo permite explícitamente (`true`); HIGH si está sin definir (exposición no confirmada). Con `allowBlobPublicAccess = false` el contenedor no está expuesto y no se reporta. |
+| AWS | `root-mfa` | CRITICAL | Root account without MFA. |
+| AWS | `iam-mfa` | HIGH | IAM users **with a console password** and no MFA. Programmatic-only users are not flagged. |
+| AWS | `open-ssh` | CRITICAL | Security groups with port 22 open to `0.0.0.0/0` or `::/0`, in **every enabled region**. |
+| AWS | `open-rdp` | CRITICAL | Same for port 3389 (RDP). |
+| AWS | `s3-public-policy` | CRITICAL | Bucket made public by its policy, unless `RestrictPublicBuckets` is on for the account or bucket. |
+| AWS | `s3-public-access-block` | MEDIUM | Bucket without effective Block Public Access (account + bucket), even if it isn't public yet. |
+| AWS | `cloudtrail-disabled` | HIGH / MEDIUM | No active multi-region trail (HIGH), or one that doesn't log all read and write management events (MEDIUM). CIS AWS 3.1. |
+| Azure | `account-public` | HIGH | Storage account that doesn't disable anonymous blob access (`allowBlobPublicAccess` true or unset). |
+| Azure | `container-public` | CRITICAL / HIGH | Container with `Blob` or `Container` public access: CRITICAL when the account explicitly allows it, HIGH when unset. |
 
-> El contenedor `$web` del sitio web estático es siempre público por diseño, aunque la cuenta tenga `allowBlobPublicAccess = false`, y no lo evalúa este check.
+More high-impact checks (access keys, public snapshots, open database ports, NSGs, SQL
+firewalls…) are coming in v2.2: see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
 
-Además:
+## Permissions
 
-- **Errores parciales:** si un recurso, región o check no se puede auditar (por
-  ejemplo, `AccessDenied` en un bucket o una región sin permisos), se registra como
-  error, se muestra como WARNING y la auditoría continúa. Los errores aparecen en el
-  JSON y en el PDF. Las credenciales inválidas sí abortan la ejecución.
-- **Reportes** en CSV, JSON y PDF, y un resumen final por severidad en la consola.
+**AWS:** attach the managed policy **`SecurityAudit`**. It covers every call:
 
-## 🚀 Requisitos Previos
-
-- Python 3.11+
-- Credenciales de AWS (`aws configure`, variables de entorno, SSO, rol...) y/o de
-  Azure (`az login`, variables de entorno o identidad administrada).
-
-### AWS: permisos mínimos
-
-Basta con la política gestionada de AWS **`SecurityAudit`** (solo lectura), que
-cubre todas las llamadas del auditor:
-
-| Check | Acciones |
+| Check | Actions |
 | :--- | :--- |
 | IAM | `iam:GenerateCredentialReport`, `iam:GetCredentialReport` |
 | EC2 | `ec2:DescribeRegions`, `ec2:DescribeSecurityGroups` |
 | S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`, `s3:GetBucketPolicyStatus`, `s3:GetAccountPublicAccessBlock` |
 | CloudTrail | `cloudtrail:DescribeTrails`, `cloudtrail:GetTrailStatus`, `cloudtrail:GetEventSelectors` |
 
-La región de `AWS_DEFAULT_REGION` (por defecto `us-east-1`) se usa para los
-servicios globales y para listar regiones; el check de EC2 recorre todas las
-regiones habilitadas en la cuenta, salvo que se limite con `--regions`.
+**Azure:** the built-in **`Reader`** role on the subscription. cloudtriage only uses the
+management plane (Azure Resource Manager). Pick the subscription with
+`--azure-subscription` or `AZURE_SUBSCRIPTION_ID`; with neither, every active
+subscription the identity can see is audited.
 
-### Azure: configuración y permisos mínimos
-
-El auditor de Azure usa solo el plano de gestión (Azure Resource Manager), así que
-**basta con el rol integrado `Reader` en la suscripción**. Las credenciales se
-obtienen con `DefaultAzureCredential` (`az login`, variables `AZURE_CLIENT_ID` /
-`AZURE_TENANT_ID` / `AZURE_CLIENT_SECRET`, identidad administrada...).
-
-| Variable / flag | Descripción |
-| :--- | :--- |
-| `--azure-subscription` | Suscripción a auditar (tiene prioridad sobre la variable). |
-| `AZURE_SUBSCRIPTION_ID` | Suscripción a auditar si no se pasa el flag. |
-| _(ninguna)_ | Se auditan todas las suscripciones activas visibles para la identidad. |
-
-> **Cambio respecto a la versión 1.x:** `AZURE_STORAGE_ACCOUNT_URL` ya no se usa.
-> Consulta el [CHANGELOG](CHANGELOG.md).
-
-## 🛠️ Uso de la CLI
+## Usage
 
 ```bash
-# Instalación desde el repositorio (instala el comando `cloudtriage`, alias `cspm`).
-# Con pipx queda aislado del resto de paquetes: pipx install .
-pip install .
-
-# Ejecución por defecto (AWS, todas las regiones, todos los formatos y severidades)
-cloudtriage
-
-# AWS limitado a dos regiones, fallando (código 1) si hay hallazgos CRITICAL
+# AWS in two regions; exit code 1 if anything CRITICAL is found
 cloudtriage --regions eu-west-1,us-east-1 --fail-on-severity CRITICAL
 
-# Una suscripción de Azure, solo hallazgos críticos, en PDF
-AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000" \
-  cloudtriage --provider azure --min-severity CRITICAL --format pdf
+# One Azure subscription, critical findings only, PDF report
+cloudtriage --provider azure --azure-subscription 00000000-0000-0000-0000-000000000000 \
+  --min-severity CRITICAL --format pdf
 
-# AWS y Azure, con los reportes en una carpeta específica
-cloudtriage --provider all --output-dir ./reportes
-
-# Validar credenciales sin auditar
-cloudtriage --provider all --dry-run
+# AWS and Azure, reports in a folder
+cloudtriage --provider all --output-dir ./reports
 ```
 
-Desde un clon sin instalar, `python main.py` (o `python -m cloudtriage`) acepta las
-mismas opciones, después de `pip install -r requirements.txt`.
-
-## 📋 Opciones de la CLI
-
-| Opción | Valores Permitidos | Valor por Defecto | Descripción |
+| Option | Values | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--provider` | `aws`, `azure`, `all` | `aws` | Proveedor cloud a auditar |
-| `--format` | `csv`, `pdf`, `json`, `all` | `all` | Formato de generación del reporte |
-| `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` (todos) | Severidad mínima incluida en los reportes |
-| `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Devuelve 1 si aparece esta severidad o una superior |
-| `--regions` | Regiones separadas por comas | Todas las habilitadas | Regiones de AWS para el check de EC2 |
-| `--azure-subscription` | Id de suscripción (GUID) | `AZURE_SUBSCRIPTION_ID` o todas | Suscripción de Azure a auditar |
-| `--output-dir` | Ruta de directorio | `.` | Carpeta donde se guardarán los reportes |
-| `--fail-on-errors` | Flag | Desactivado | Devuelve 2 si hubo errores parciales (algún recurso, región o check sin auditar) |
-| `--dry-run` | Flag | Desactivado | Valida credenciales sin auditar recursos |
-| `--verbose`, `-v` | Flag | Desactivado | Logging detallado y traza completa de los errores |
-| `--version` | Flag | — | Muestra la versión instalada y sale |
+| `--provider` | `aws`, `azure`, `all` | `aws` | Cloud to audit |
+| `--format` | `csv`, `pdf`, `json`, `all` | `all` | Report format |
+| `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` | Lowest severity included in the reports |
+| `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Exit 1 if a finding at this severity or above appears |
+| `--regions` | Comma-separated AWS regions | All enabled | Regions for the EC2 check |
+| `--azure-subscription` | Subscription id (GUID) | `AZURE_SUBSCRIPTION_ID` or all | Azure subscription to audit |
+| `--output-dir` | Directory | `.` | Where the reports are written |
+| `--fail-on-errors` | Flag | Off | Exit 2 if anything could not be audited |
+| `--dry-run` | Flag | Off | Validate credentials without auditing |
+| `--verbose`, `-v` | Flag | Off | Detailed logging and full tracebacks |
+| `--version` | Flag | — | Print the version and exit |
 
-Los valores antiguos en español (`Crítico`, `Alto`, `Medio`, `Bajo`, `Todos`) se
-siguen aceptando en `--min-severity` y `--fail-on-severity`, pero están obsoletos:
-se muestra un aviso y se eliminarán en una versión futura.
+**Exit codes:** `0` success · `1` the `--fail-on-severity` threshold was reached ·
+`2` configuration or credential error, every check failed, or partial errors with
+`--fail-on-errors`. If both `1` and `2` apply, `1` wins, so a real exposure is never
+hidden behind a permissions error.
 
-`--fail-on-severity` evalúa todos los hallazgos, independientemente de
-`--min-severity`.
+## Reports
 
-### Variables de entorno
+Files are named `reporte_seguridad_<YYYYMMDD_HHMMSS>.<ext>` (UTC) and are always written,
+even with no findings.
 
-| Variable | Uso |
-| :--- | :--- |
-| `AWS_DEFAULT_REGION` | Región para servicios globales y para listar regiones (por defecto `us-east-1`). |
-| `AZURE_SUBSCRIPTION_ID` | Suscripción de Azure a auditar. |
-| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_SECRET` | Credenciales de un service principal (opcionales, vía `DefaultAzureCredential`). |
-| `CSPM_PDF_FONT` | Ruta a una fuente TrueType (`.ttf`) para el PDF. |
+- **CSV:** one row per finding (`id`, `provider`, `service`, `resource`, `severity`,
+  `description`, `remediation`, `timestamp`).
+- **PDF:** findings coloured by severity, then a section with anything that couldn't be audited.
+- **JSON:** an object with `metadata`, `findings` and `errors`. Finding ids are stable
+  across runs (for example `aws-open-ssh-eu-west-1-sg-0123456789abcdef0`), so you can diff two audits.
 
-### Códigos de salida
+Reports contain real account data: don't commit them.
 
-- `0`: Ejecución correcta; no se alcanzó el umbral de `--fail-on-severity`.
-- `1`: Se alcanzó el umbral configurado con `--fail-on-severity`.
-- `2`: Error de configuración o de credenciales (mensaje de una línea; usa
-  `--verbose` para ver la traza), o **todos** los checks fallaron. Si solo hubo
-  errores parciales, el código lo deciden los hallazgos, salvo con
-  `--fail-on-errors`, que devuelve 2. Úsalo en auditorías programadas para que
-  una falta de permisos no pase desapercibida.
-
-Si se cumplen a la vez el umbral de `--fail-on-severity` y `--fail-on-errors`,
-gana el `1`: una exposición real no queda oculta tras un error de permisos.
-
-## 📄 Formato de los reportes
-
-Los ficheros se llaman `reporte_seguridad_<AAAAMMDD_HHMMSS>.<ext>` (hora UTC) y se
-generan siempre, también cuando no hay hallazgos.
-
-- **CSV:** una fila por hallazgo (`id`, `provider`, `service`, `resource`,
-  `severity`, `description`, `remediation`, `timestamp`). No incluye los errores.
-- **PDF:** hallazgos coloreados por severidad y, al final, la sección
-  *Errores durante el escaneo*.
-- **JSON:**
-
-  ```json
-  {
-    "metadata": {
-      "tool_version": "2.0.0",
-      "generated_at": "2026-12-02T10:00:00+00:00",
-      "providers": ["AWS"],
-      "regions": ["eu-west-1", "us-east-1"],
-      "azure_subscriptions": []
-    },
-    "findings": [
-      {
-        "id": "aws-open-ssh-eu-west-1-sg-0123456789abcdef0",
-        "provider": "AWS",
-        "service": "EC2",
-        "resource": "Security Group: web (sg-0123456789abcdef0) [eu-west-1]",
-        "severity": "CRITICAL",
-        "description": "El puerto 22 (SSH) está expuesto a todo Internet.",
-        "timestamp": "2026-12-02T10:00:00+00:00",
-        "remediation": "Restringe el puerto 22 a redes de administración conocidas o usa un bastión / Session Manager."
-      }
-    ],
-    "errors": [
-      {
-        "provider": "AWS",
-        "check": "public-s3",
-        "resource": "mi-bucket",
-        "message": "An error occurred (AccessDenied) when calling the GetBucketPolicyStatus operation: Access Denied"
-      }
-    ]
-  }
-  ```
-
-  > Desde la versión 2.0.0 el JSON es un objeto, no una lista. Ver el
-  > [CHANGELOG](CHANGELOG.md).
-
-## 🧪 Ejecución de Pruebas Unitarias
-
-Las herramientas de desarrollo (pytest, pytest-cov, ruff, mypy y moto) están en
-`requirements-dev.txt`, que incluye también `requirements.txt`. Los tests no hacen
-llamadas reales a la nube (mocks, `botocore.stub.Stubber` y `moto`).
+## Docker
 
 ```bash
-pip install -r requirements-dev.txt
-ruff check .
-mypy .
-pytest -v --cov=. --cov-report=term-missing --cov-fail-under=85
-```
-
-## 🐳 Ejecución con Docker
-
-Construye la imagen desde la raíz del proyecto:
-
-```bash
-docker build -t cspm-ligero-aws .
-```
-
-La imagen se ejecuta con un usuario sin privilegios (UID 10001) e incluye la fuente
-DejaVu para el PDF. Para conservar los reportes, monta un directorio del host en el
-que ese usuario pueda escribir, y pasa las credenciales por variables de entorno:
-
-```bash
-mkdir -p reportes && sudo chown 10001:10001 reportes
+mkdir -p reports && sudo chown 10001:10001 reports
 
 docker run --rm \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
   -e AWS_DEFAULT_REGION=eu-west-1 \
-  -v "$PWD/reportes:/reportes" \
-  cspm-ligero-aws --provider aws --format all --output-dir /reportes
+  -v "$PWD/reports:/reports" \
+  ghcr.io/juaanmgg/cloudtriage:latest --provider aws --output-dir /reports
 ```
 
-Sin argumentos, el contenedor ejecuta `--provider aws --format all` y escribe los
-reportes en `/app`, dentro del propio contenedor.
+The image runs as an unprivileged user (UID 10001) and ships the font used by the PDF
+report. Outside Docker, if your system has no known Unicode font, install DejaVu
+(`apt-get install fonts-dejavu-core`) or point `CSPM_PDF_FONT` at a `.ttf` file.
 
-Fuera de Docker, si el sistema no tiene una fuente Unicode conocida para el PDF,
-instala DejaVu (`apt-get install fonts-dejavu-core`) o indica la ruta a un `.ttf`
-con `CSPM_PDF_FONT=/ruta/a/fuente.ttf`.
+## In CI
 
-## ⚙️ GitHub Actions
+The repository includes a weekly GitHub Actions audit (`.github/workflows/aws-audit.yml`)
+that assumes a read-only role through OIDC, with no static keys, and fails on CRITICAL
+findings. The Spanish README has the [step-by-step role setup](https://github.com/juaanmgg/cloudtriage/blob/main/README.es.md#rol-iam-para-el-workflow-oidc-sin-claves-estáticas).
 
-- **`ci.yml`** (en cada push y pull request): instala `requirements-dev.txt` y ejecuta
-  `ruff`, `mypy` y `pytest` con cobertura mínima del 85 % en Python 3.11 y 3.12.
-  No usa credenciales: los tests trabajan con mocks, `Stubber` y `moto`.
-- **`aws-audit.yml`** (los lunes a las 06:17 UTC y manualmente con *Run workflow*):
-  audita la cuenta de AWS, sube `reportes/` (CSV, JSON y PDF) como artefacto aunque
-  la auditoría falle, y marca el job como fallido si hay hallazgos `CRITICAL`.
+## Development
 
-### Rol IAM para el workflow (OIDC, sin claves estáticas)
+```bash
+pip install -r requirements-dev.txt
+ruff check . && mypy . && pytest --cov=. --cov-fail-under=85
+```
 
-1. Crea (una vez por cuenta) el proveedor OIDC de GitHub en IAM:
-   URL `https://token.actions.githubusercontent.com`, audiencia `sts.amazonaws.com`.
-2. Crea un rol con esta *trust policy* (sustituye `ACCOUNT_ID`, `OWNER` y `REPO`):
+Tests never reach a real cloud (mocks, `Stubber` and `moto`). Changes are listed in the
+[CHANGELOG](https://github.com/juaanmgg/cloudtriage/blob/main/CHANGELOG.md) and the reasoning behind decisions in
+[docs/decisions.md](https://github.com/juaanmgg/cloudtriage/blob/main/docs/decisions.md).
 
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [
-       {
-         "Effect": "Allow",
-         "Principal": {
-           "Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
-         },
-         "Action": "sts:AssumeRoleWithWebIdentity",
-         "Condition": {
-           "StringEquals": {
-             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-             "token.actions.githubusercontent.com:sub": "repo:OWNER/REPO:ref:refs/heads/main"
-           }
-         }
-       }
-     ]
-   }
-   ```
+## License
 
-   La condición `sub` limita el rol a la rama `main` de tu repositorio: no uses
-   comodines como `repo:OWNER/*`.
-3. Adjunta al rol la política gestionada de AWS **`SecurityAudit`**
-   (`arn:aws:iam::aws:policy/SecurityAudit`), de solo lectura. Cubre todas las
-   llamadas del auditor: `iam:GenerateCredentialReport`, `iam:GetCredentialReport`,
-   `ec2:DescribeRegions`, `ec2:DescribeSecurityGroups`, `s3:ListAllMyBuckets`,
-   `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`,
-   `s3:GetBucketPolicyStatus` y `s3:GetAccountPublicAccessBlock`.
-4. En el repositorio, guarda el ARN del rol en el secreto **`AWS_ROLE_ARN`**.
-   Opcionalmente, define la variable `AWS_REGION` (por defecto `us-east-1`).
+[MIT](https://github.com/juaanmgg/cloudtriage/blob/main/LICENSE)
