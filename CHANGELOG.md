@@ -4,7 +4,9 @@ Todos los cambios relevantes de este proyecto se documentan en este fichero.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el
 proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
-## [2.0.0] - Sin publicar
+## [Sin publicar]
+
+## [2.0.0] - 2026-12-08
 
 ### ⚠️ Cambios incompatibles
 
