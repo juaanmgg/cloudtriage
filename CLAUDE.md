@@ -1,4 +1,4 @@
-# CLAUDE.md — cspm-ligero-aws
+# CLAUDE.md — cloudtriage
 
 CSPM ligero de línea de comandos: audita malas configuraciones de seguridad en **AWS** y
 **Azure** (solo lectura) y genera reportes CSV, JSON y PDF. Python 3.11+, licencia MIT.
@@ -21,6 +21,18 @@ El código vive en el paquete `cloudtriage/` (`cli.py`, `cspm_auditor.py`, `azur
 
 Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) deben pasar.
 Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.
+
+## Documentación
+`README.md` está en inglés y es también la página de PyPI (por eso sus enlaces son absolutos);
+`README.es.md` es la versión en español. Cualquier cambio de checks, flags o permisos va en los dos.
+
+## Publicar una versión
+1. PR que sube `__version__` en `cloudtriage/core/__init__.py` y pone fecha a la sección del
+   CHANGELOG (`## [X.Y.Z] - AAAA-MM-DD`).
+2. Tras el merge, Juan crea y empuja el tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. `.github/workflows/release.yml` comprueba tag, versión y CHANGELOG, publica en PyPI
+   (Trusted Publishing, entorno `pypi`), sube la imagen a `ghcr.io/juaanmgg/cloudtriage` y crea
+   la release de GitHub. Una versión publicada en PyPI no se puede sustituir: si falla algo, se sube el parche.
 
 ## Cómo trabajar
 - **Ramas y PRs.** Nunca commits directos a `main`. Una rama por tarea (`tipo/descripcion-corta`)

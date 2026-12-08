@@ -40,9 +40,9 @@ cloudtriage = "cloudtriage.cli:main"
 cspm = "cloudtriage.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/juaanmgg/cspm-ligero-aws"
-Issues = "https://github.com/juaanmgg/cspm-ligero-aws/issues"
-Changelog = "https://github.com/juaanmgg/cspm-ligero-aws/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/juaanmgg/cloudtriage"
+Issues = "https://github.com/juaanmgg/cloudtriage/issues"
+Changelog = "https://github.com/juaanmgg/cloudtriage/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["cloudtriage*"]
