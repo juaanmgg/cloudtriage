@@ -124,7 +124,7 @@ def bucket_region_from_location(location_constraint: str | None) -> str:
 def account_from_arn(arn: str) -> str:
     """Return the account id of an ARN (``arn:aws:iam::123456789012:root``)."""
     parts = arn.split(":")
-    return parts[4] if len(parts) > 4 and parts[4] else "desconocida"
+    return parts[4] if len(parts) > 4 and parts[4] else "unknown"
 
 
 def error_code(error: ClientError) -> str:

@@ -6,6 +6,18 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### ⚠️ Breaking changes
+
+- **Report file names.** Reports are now written as
+  `cloudtriage_report_<YYYYMMDD_HHMMSS>.<ext>` (was
+  `reporte_seguridad_<YYYYMMDD_HHMMSS>.<ext>`).
+  Migration: update any script, artifact upload or `.gitignore` that matches
+  `reporte_seguridad_*` to `cloudtriage_report_*`.
+- **Root MFA finding id without an account.** In the rare case where the
+  credential report row has no account ARN, the id is now
+  `aws-root-mfa-unknown` (was `aws-root-mfa-desconocida`). Every other finding
+  id is unchanged.
+
 ### Added
 
 - **HTML report** (`--format html`, included in `all`): an overall grade from A

@@ -11,6 +11,7 @@ htmlcov/
 venv/
 .venv/
 .env
+cloudtriage_report_*
 reporte_seguridad_*.csv
 reporte_seguridad_*.pdf
 reporte_seguridad_*.json

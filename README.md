@@ -54,7 +54,7 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | Azure | `container-public` | CRITICAL / HIGH | Container with `Blob` or `Container` public access: CRITICAL when the account explicitly allows it, HIGH when unset. |
 
 More high-impact checks (access keys, public snapshots, open database ports, NSGs, SQL
-firewalls…) are coming in v2.2: see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
+firewalls…) are coming in v3.1: see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
 
 ## Permissions
 
@@ -114,7 +114,7 @@ hidden behind a permissions error.
 
 ## Reports
 
-Files are named `reporte_seguridad_<YYYYMMDD_HHMMSS>.<ext>` (UTC) and are always written,
+Files are named `cloudtriage_report_<YYYYMMDD_HHMMSS>.<ext>` (UTC) and are always written,
 even with no findings.
 
 - **HTML:** for people. An overall grade (A to F, with an asterisk if something could not be

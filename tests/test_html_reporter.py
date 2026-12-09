@@ -51,7 +51,7 @@ def top_section(html: str) -> str:
 def test_generate_writes_html_file(tmp_path):
     path = HTMLReporter().generate(report(), tmp_path)
 
-    assert path.name == "reporte_seguridad_20261209_100000.html"
+    assert path.name == "cloudtriage_report_20261209_100000.html"
     assert path.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
 
 

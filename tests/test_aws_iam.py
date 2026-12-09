@@ -227,7 +227,7 @@ def test_expired_token_aborts(iam_session):
     [
         ("arn:aws:iam::123456789012:root", "123456789012"),
         ("arn:aws-us-gov:iam::210987654321:root", "210987654321"),
-        ("", "desconocida"),
+        ("", "unknown"),
     ],
 )
 def test_account_from_arn(arn, expected):

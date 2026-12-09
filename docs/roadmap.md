@@ -30,7 +30,7 @@ antes de pasar a la siguiente. Calendario orientativo con 8–10 horas a la sema
 
 Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.
 
-## Fase B · v2.1 El informe como producto (semanas 3–5)
+## Fase B · v3.0 El informe como producto (semanas 3–5)
 
 - [x] Informe HTML de un solo fichero: «Top 5 de arreglos», nota de A a F y hallazgos por urgencia.
 - [x] Remediación paso a paso por hallazgo (consola y CLI) y una frase de impacto en lenguaje de negocio.
@@ -38,7 +38,7 @@ Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.
 
 Condición: tres personas que no son de seguridad entienden su informe sin preguntar.
 
-## Fase C · v2.2 Cobertura de alto impacto (semanas 5–9)
+## Fase C · v3.1 Cobertura de alto impacto (semanas 5–9)
 
 - [ ] Laboratorio Terraform (cuenta AWS y suscripción Azure) con cada mala configuración conocida.
 - [ ] Checks, en este orden (severidad a decidir antes de programar cada uno):
@@ -59,13 +59,13 @@ Condición: tres personas que no son de seguridad entienden su informe sin pregu
 
 Condición: el laboratorio se detecta al 100 % y sin hallazgos de más.
 
-## Fase D · v2.3 Integración continua (semanas 9–11)
+## Fase D · v3.2 Integración continua (semanas 9–11)
 
 - [ ] GitHub Action oficial con `--fail-on-severity`.
 - [ ] Salida SARIF para la pestaña Security de GitHub.
 - [ ] Línea base y supresiones con motivo y caducidad: fallar solo con hallazgos nuevos.
 
-## Fase E · v3 Validación comercial (desde la semana 12)
+## Fase E · v4 Validación comercial (desde la semana 12)
 
 - [ ] Entrevistas con 5–10 consultores o MSP pequeños (Juan no conoce ninguno todavía:
   buscar en comunidades de AWS/Azure y en LinkedIn).

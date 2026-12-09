@@ -61,7 +61,7 @@ def sample_report(findings=None, errors=None) -> ScanReport:
 def test_report_file_name_uses_metadata_utc_timestamp(tmp_path):
     report_path = CSVReporter().generate(sample_report(), tmp_path)
 
-    assert report_path.name == "reporte_seguridad_20261113_083000.csv"
+    assert report_path.name == "cloudtriage_report_20261113_083000.csv"
 
 
 def test_csv_reporter_writes_typed_finding_fields(tmp_path):

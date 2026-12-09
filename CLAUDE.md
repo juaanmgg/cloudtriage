@@ -98,5 +98,5 @@ Para añadir uno, usa la skill `.claude/skills/cspm-nuevo-check`.
 ## Qué no hacer
 - No añadir dependencias sin fijarlas con versión exacta en `requirements*.txt`.
 - No cambiar los ids de los hallazgos ni el esquema JSON sin anotarlo como cambio incompatible.
-- No subir reportes generados (`reporte_seguridad_*`, `reportes/`): contienen datos reales de cuentas.
+- No subir reportes generados (`cloudtriage_report_*`, `reports/` y los antiguos `reporte_seguridad_*`, `reportes/`): contienen datos reales de cuentas.
 - No usar credenciales con permisos de escritura para probar.
