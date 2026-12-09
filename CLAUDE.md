@@ -14,6 +14,7 @@ mypy .                                    # strict; excluye tests/
 pytest --cov=. --cov-fail-under=85        # el CI exige ≥85 % de cobertura
 python main.py --provider all --dry-run   # valida credenciales sin auditar (o `cloudtriage` si está instalado)
 python -m build && twine check dist/*     # construye y valida el paquete, como el job `package` del CI
+python -m scripts.example_report          # regenera los informes de ejemplo de docs/ (datos ficticios)
 ```
 
 El código vive en el paquete `cloudtriage/` (`cli.py`, `cspm_auditor.py`, `azure_auditor.py`,

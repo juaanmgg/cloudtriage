@@ -11,7 +11,10 @@
 Auditoría de seguridad de solo lectura para **AWS** y **Azure**: encuentra las pocas
 malas configuraciones que de verdad importan, te dice qué arreglar primero y no hace
 ruido. Pensada para equipos pequeños sin especialista en seguridad y para los
-consultores que les auditan. Genera reportes CSV, JSON y PDF y se integra en pipelines.
+consultores que les auditan. Genera un informe HTML para personas y reportes CSV, JSON y
+PDF, y se integra en pipelines.
+
+![Ejemplo de informe HTML: nota, recuento de hallazgos y los 5 arreglos prioritarios](https://raw.githubusercontent.com/juaanmgg/cloudtriage/main/docs/example-report.png)
 
 ## ⚡ Inicio rápido
 
@@ -43,6 +46,7 @@ Además:
   ejemplo, `AccessDenied` en un bucket o una región sin permisos), se registra como
   error, se muestra como WARNING y la auditoría continúa. Los errores aparecen en el
   JSON y en el PDF. Las credenciales inválidas sí abortan la ejecución.
+- **Informe HTML** con una nota global, los 5 arreglos prioritarios y los pasos de cada uno.
 - **Reportes** en CSV, JSON y PDF, y un resumen final por severidad en la consola.
 
 ## 🚀 Requisitos Previos
@@ -115,7 +119,7 @@ mismas opciones, después de `pip install -r requirements.txt`.
 | Opción | Valores Permitidos | Valor por Defecto | Descripción |
 | :--- | :--- | :--- | :--- |
 | `--provider` | `aws`, `azure`, `all` | `aws` | Proveedor cloud a auditar |
-| `--format` | `csv`, `pdf`, `json`, `all` | `all` | Formato de generación del reporte |
+| `--format` | `csv`, `pdf`, `json`, `html`, `all` | `all` | Formato de generación del reporte |
 | `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` (todos) | Severidad mínima incluida en los reportes |
 | `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Devuelve 1 si aparece esta severidad o una superior |
 | `--regions` | Regiones separadas por comas | Todas las habilitadas | Regiones de AWS para el check de EC2 |
@@ -160,6 +164,12 @@ gana el `1`: una exposición real no queda oculta tras un error de permisos.
 Los ficheros se llaman `reporte_seguridad_<AAAAMMDD_HHMMSS>.<ext>` (hora UTC) y se
 generan siempre, también cuando no hay hallazgos.
 
+- **HTML:** para personas. Una nota global (de A a F, con asterisco si algo no se pudo
+  auditar), los 5 arreglos prioritarios con los hallazgos agrupados por tipo y una ficha por
+  arreglo con por qué importa, recursos afectados, pasos en consola, comandos CLI y control
+  CIS. Un solo fichero sin scripts ni recursos externos: se abre sin conexión y se puede
+  mandar por correo. Mira el [ejemplo](https://github.com/juaanmgg/cloudtriage/blob/main/docs/example-report.es.html) (descárgalo y ábrelo en
+  el navegador).
 - **CSV:** una fila por hallazgo (`id`, `provider`, `service`, `resource`,
   `severity`, `description`, `remediation`, `timestamp`, `check_id`). No incluye los errores.
 - **PDF:** hallazgos coloreados por severidad y, al final, la sección
@@ -253,7 +263,7 @@ con `CSPM_PDF_FONT=/ruta/a/fuente.ttf`.
   `ruff`, `mypy` y `pytest` con cobertura mínima del 85 % en Python 3.11 y 3.12.
   No usa credenciales: los tests trabajan con mocks, `Stubber` y `moto`.
 - **`aws-audit.yml`** (los lunes a las 06:17 UTC y manualmente con *Run workflow*):
-  audita la cuenta de AWS, sube `reportes/` (CSV, JSON y PDF) como artefacto aunque
+  audita la cuenta de AWS, sube `reportes/` (CSV, JSON, PDF y HTML) como artefacto aunque
   la auditoría falle, y marca el job como fallido si hay hallazgos `CRITICAL`.
 
 ### Rol IAM para el workflow (OIDC, sin claves estáticas)

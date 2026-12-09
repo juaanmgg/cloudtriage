@@ -194,6 +194,7 @@ def test_no_findings_exits_zero(tmp_path):
     # Los reportes se generan aunque no haya hallazgos (evidencia del escaneo).
     assert sorted(path.suffix for path in tmp_path.iterdir()) == [
         ".csv",
+        ".html",
         ".json",
         ".pdf",
     ]

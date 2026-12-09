@@ -32,7 +32,7 @@ Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.
 
 ## Fase B · v2.1 El informe como producto (semanas 3–5)
 
-- [ ] Informe HTML de un solo fichero: «Top 5 de arreglos», puntuación de 0 a 100 y hallazgos por urgencia.
+- [x] Informe HTML de un solo fichero: «Top 5 de arreglos», nota de A a F y hallazgos por urgencia.
 - [ ] Remediación paso a paso por hallazgo (consola y CLI) y una frase de impacto en lenguaje de negocio.
 - [ ] `--lang en|es` para todos los textos de usuario.
 

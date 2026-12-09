@@ -8,9 +8,17 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- **Informe HTML** (`--format html`, incluido en `all`): nota global de A a F
+  (con asterisco si la auditoría está incompleta), los 5 arreglos prioritarios
+  con los hallazgos agrupados por tipo y una ficha por arreglo con por qué
+  importa, recursos afectados, pasos en consola, comandos CLI, control CIS y
+  documentación. Un solo fichero sin JavaScript ni recursos externos; todo lo
+  que viene de la cuenta se escapa. Nueva dependencia: Jinja2.
+
 - Campo `check_id` en cada hallazgo (JSON) y columna `check_id` al final del
   CSV: el tipo de hallazgo (`open-ssh`, `root-mfa`...), igual en todos los
   idiomas. Es aditivo: los ids y el resto de campos no cambian.
+- Informes de ejemplo con datos ficticios en `docs/` (`python -m scripts.example_report`).
 - Catálogo de textos por check en inglés y español (`cloudtriage/catalog/`):
   título, por qué importa, pasos en consola, comandos CLI, control CIS y
   documentación oficial. Lo usarán el informe HTML y `--lang`.

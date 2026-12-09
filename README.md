@@ -22,11 +22,15 @@ consultant auditing them) can read the result and act on it in minutes.
   before raising it (for example S3 Block Public Access or Azure `allowBlobPublicAccess`).
 - **Never fails silently.** If a bucket, region or subscription can't be read, the audit
   keeps going and the gap is reported, instead of aborting or hiding it.
+- **A report people can act on.** A single-file HTML report with an overall grade, the
+  top 5 fixes and step-by-step instructions for each one.
 - **Built for pipelines.** CSV, JSON and PDF reports, stable finding ids and exit codes
   for CI.
 
 > **Language note:** the CLI messages and report texts are in Spanish today. English
 > output (`--lang en`) is planned for v2.1; see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
+
+![Example HTML report: grade, finding counts and the top 5 fixes](https://raw.githubusercontent.com/juaanmgg/cloudtriage/main/docs/example-report.png)
 
 ## Quick start
 
@@ -90,7 +94,7 @@ cloudtriage --provider all --output-dir ./reports
 | Option | Values | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--provider` | `aws`, `azure`, `all` | `aws` | Cloud to audit |
-| `--format` | `csv`, `pdf`, `json`, `all` | `all` | Report format |
+| `--format` | `csv`, `pdf`, `json`, `html`, `all` | `all` | Report format |
 | `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` | Lowest severity included in the reports |
 | `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Exit 1 if a finding at this severity or above appears |
 | `--regions` | Comma-separated AWS regions | All enabled | Regions for the EC2 check |
@@ -111,6 +115,11 @@ hidden behind a permissions error.
 Files are named `reporte_seguridad_<YYYYMMDD_HHMMSS>.<ext>` (UTC) and are always written,
 even with no findings.
 
+- **HTML:** for people. An overall grade (A to F, with an asterisk if something could not be
+  audited), the top 5 fixes with findings grouped by type, and a card per fix with why it
+  matters, the affected resources, console steps, CLI commands and the CIS reference. One
+  file with no scripts or external resources: it opens offline and can be emailed. See the
+  [example](https://github.com/juaanmgg/cloudtriage/blob/main/docs/example-report.html) (download it and open it in a browser).
 - **CSV:** one row per finding (`id`, `provider`, `service`, `resource`, `severity`,
   `description`, `remediation`, `timestamp`, `check_id`).
 - **PDF:** findings coloured by severity, then a section with anything that couldn't be audited.

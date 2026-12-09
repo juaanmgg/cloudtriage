@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="cloudtriage 2.0.0">
+<title>Cloud security report · 2026-12-09 09:30 UTC</title>
+<style>
+  :root {
+    --ink: #1f2328; --quiet: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+    --critical: #c62828; --high: #b45309; --medium: #1d4ed8; --low: #4b5563; --info: #4b5563;
+    --good: #1a7f37;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 0; }
+  h4 { font-size: 14px; margin: 16px 0 6px; color: var(--quiet); text-transform: uppercase; letter-spacing: .03em; }
+  a { color: var(--medium); }
+  .meta { color: var(--quiet); font-size: 13px; margin: 0; }
+  header { display: flex; gap: 24px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+  .grade { display: flex; gap: 16px; align-items: center; border: 2px solid var(--grade); background: color-mix(in srgb, var(--grade) 9%, white); border-radius: 10px; padding: 12px 18px; min-width: 260px; }
+  .grade b { font-size: 44px; line-height: 1; color: var(--grade); }
+  .grade-A, .grade-B { --grade: var(--good); }
+  .grade-C, .grade-D { --grade: var(--high); }
+  .grade-F { --grade: var(--critical); }
+  .notice { margin: 16px 0 0; padding: 10px 14px; border-left: 4px solid var(--high); background: var(--soft); font-size: 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 24px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+  .tile b { display: block; font-size: 24px; }
+  .tile > span:not(.sev) { color: var(--quiet); font-size: 13px; }
+  .sev { display: inline-block; min-width: 76px; text-align: center; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 10px; border: 1px solid currentColor; }
+  .sev-CRITICAL { color: var(--critical); } .sev-HIGH { color: var(--high); } .sev-MEDIUM { color: var(--medium); }
+  .sev-LOW, .sev-INFO { color: var(--low); }
+  ol.top { list-style: none; padding: 0; margin: 0; counter-reset: top; }
+  ol.top li { counter-increment: top; display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+  ol.top li::before { content: counter(top); font-weight: 700; width: 1.2em; }
+  ol.top .what { flex: 1; }
+  ol.top .count { color: var(--quiet); font-size: 13px; }
+  .fix { border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+  .fix header { align-items: center; justify-content: flex-start; gap: 12px; }
+  .fix ul.resources { margin: 0; padding-left: 20px; }
+  .fix ul.resources li { margin-bottom: 4px; }
+  .fix .detail { color: var(--quiet); font-size: 13px; display: block; }
+  pre { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); }
+  td code { font-size: 12px; word-break: break-all; }
+  .good { color: var(--good); font-weight: 600; }
+  footer { margin-top: 48px; color: var(--quiet); font-size: 12px; }
+  @media print { main { padding: 0; } .fix, ol.top li { break-inside: avoid; } a { color: inherit; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>Cloud security report</h1>
+    <p class="meta">Generated: 2026-12-09 09:30 UTC · cloudtriage 2.0.0</p>
+    <p class="meta">Providers: AWS</p>
+    <p class="meta">AWS regions: eu-west-1, us-east-1, ap-south-2</p>
+  </div>
+  <div class="grade grade-F" role="status" aria-label="Grade F*">
+    <b>F*</b>
+    <div><strong>Grade</strong><br>Exposed: fix it today</div>
+  </div>
+</header>
+<p class="notice">Incomplete audit: some checks or resources could not be read (see the end of the report).</p>
+
+<div class="tiles">
+  <div class="tile"><b>2</b><span class="sev sev-CRITICAL">CRITICAL</span></div>
+  <div class="tile"><b>3</b><span class="sev sev-HIGH">HIGH</span></div>
+  <div class="tile"><b>4</b><span class="sev sev-MEDIUM">MEDIUM</span></div>
+  <div class="tile"><b>1</b><span>could not be audited</span></div>
+</div>
+
+<h2>Fix these first</h2>
+<ol class="top">
+  <li>
+    <span class="sev sev-CRITICAL">CRITICAL</span>
+    <span class="what">SSH (port 22) open to the whole internet <span class="count">· 1 resource</span></span>
+    <a href="#fix-1">See steps ›</a>
+  </li>
+  <li>
+    <span class="sev sev-CRITICAL">CRITICAL</span>
+    <span class="what">Root account without multi-factor authentication <span class="count">· 1 resource</span></span>
+    <a href="#fix-2">See steps ›</a>
+  </li>
+  <li>
+    <span class="sev sev-HIGH">HIGH</span>
+    <span class="what">IAM user with console access and no multi-factor authentication <span class="count">· 2 resources</span></span>
+    <a href="#fix-3">See steps ›</a>
+  </li>
+  <li>
+    <span class="sev sev-HIGH">HIGH</span>
+    <span class="what">CloudTrail is not recording what happens in the account <span class="count">· 1 resource</span></span>
+    <a href="#fix-4">See steps ›</a>
+  </li>
+  <li>
+    <span class="sev sev-MEDIUM">MEDIUM</span>
+    <span class="what">S3 bucket without Block Public Access <span class="count">· 4 resources</span></span>
+    <a href="#fix-5">See steps ›</a>
+  </li>
+</ol>
+
+<h2>Every fix, step by step</h2>
+<section class="fix" id="fix-1">
+  <header>
+    <span class="sev sev-CRITICAL">CRITICAL</span>
+    <h3>SSH (port 22) open to the whole internet</h3>
+  </header>
+  <h4>Why it matters</h4>
+  <p>Automated attacks try passwords and known vulnerabilities against open SSH ports within minutes of them appearing. One weak key or unpatched server is enough to get in.</p>
+  <h4>Affected resources (1)</h4>
+  <ul class="resources">
+    <li><strong>Security Group: web-servers (sg-0a1b2c3d4e5f60789) [eu-west-1]</strong><span class="detail">Port 22 (SSH) is open to the whole internet.</span></li>
+  </ul>
+  <h4>In the console</h4>
+  <ol>
+    <li>Open the EC2 console in the region shown, go to Security Groups and select the group.</li>
+    <li>In Inbound rules, edit the rule for port 22 and replace 0.0.0.0/0 (or ::/0) with your office or VPN range.</li>
+    <li>Better still, remove the rule and connect through AWS Systems Manager Session Manager, which needs no open ports.</li>
+  </ol>
+  <h4>From the command line</h4>
+  <pre><code>aws ec2 revoke-security-group-ingress --region &lt;region&gt; --group-id &lt;sg-id&gt; --protocol tcp --port 22 --cidr 0.0.0.0/0</code></pre>
+  <pre><code>aws ec2 revoke-security-group-ingress --region &lt;region&gt; --group-id &lt;sg-id&gt; --ip-permissions &#39;IpProtocol=tcp,FromPort=22,ToPort=22,Ipv6Ranges=[{CidrIpv6=::/0}]&#39;</code></pre>
+  <p class="meta">Reference: CIS AWS Foundations 3.0.0 · 5.2, 5.3 · <a href="https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html">Official documentation</a></p>
+</section>
+<section class="fix" id="fix-2">
+  <header>
+    <span class="sev sev-CRITICAL">CRITICAL</span>
+    <h3>Root account without multi-factor authentication</h3>
+  </header>
+  <h4>Why it matters</h4>
+  <p>The root user can do anything in the account, including deleting it. With only a password, a single phishing email or leaked password gives an attacker full control.</p>
+  <h4>Affected resources (1)</h4>
+  <ul class="resources">
+    <li><strong>Root account: 123456789012</strong><span class="detail">The root account has no multi-factor authentication.</span></li>
+  </ul>
+  <h4>In the console</h4>
+  <ol>
+    <li>Sign in as the root user and open Security credentials from the account menu (top right).</li>
+    <li>Under Multi-factor authentication (MFA), choose Assign MFA device and register a passkey, security key or authenticator app.</li>
+    <li>Store the recovery details safely and stop using the root user for daily work.</li>
+  </ol>
+  <p class="meta">Reference: CIS AWS Foundations 3.0.0 · 1.5 · <a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html">Official documentation</a></p>
+</section>
+<section class="fix" id="fix-3">
+  <header>
+    <span class="sev sev-HIGH">HIGH</span>
+    <h3>IAM user with console access and no multi-factor authentication</h3>
+  </header>
+  <h4>Why it matters</h4>
+  <p>A stolen or guessed password is enough to sign in to the console with this user&#39;s permissions.</p>
+  <h4>Affected resources (2)</h4>
+  <ul class="resources">
+    <li><strong>IAM user: maria</strong><span class="detail">Console user without multi-factor authentication.</span></li>
+    <li><strong>IAM user: deploy-bot</strong><span class="detail">Console user without multi-factor authentication.</span></li>
+  </ul>
+  <h4>In the console</h4>
+  <ol>
+    <li>Open the IAM console, go to Users and select the user.</li>
+    <li>In the Security credentials tab, choose Assign MFA device and follow the steps (ask the user to be present).</li>
+    <li>Consider a policy that denies everything except setting up MFA until the user has a device.</li>
+  </ol>
+  <h4>From the command line</h4>
+  <pre><code>aws iam create-virtual-mfa-device --virtual-mfa-device-name &lt;user&gt; --outfile &lt;user&gt;-mfa.png --bootstrap-method QRCodePNG</code></pre>
+  <pre><code>aws iam enable-mfa-device --user-name &lt;user&gt; --serial-number arn:aws:iam::&lt;account-id&gt;:mfa/&lt;user&gt; --authentication-code1 &lt;code-1&gt; --authentication-code2 &lt;code-2&gt;</code></pre>
+  <p class="meta">Reference: CIS AWS Foundations 3.0.0 · 1.10 · <a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_enable.html">Official documentation</a></p>
+</section>
+<section class="fix" id="fix-4">
+  <header>
+    <span class="sev sev-HIGH">HIGH</span>
+    <h3>CloudTrail is not recording what happens in the account</h3>
+  </header>
+  <h4>Why it matters</h4>
+  <p>Without a complete trail there is no record of who did what. If something goes wrong you cannot investigate it, and many audits require this log.</p>
+  <h4>Affected resources (1)</h4>
+  <ul class="resources">
+    <li><strong>Account: 123456789012</strong><span class="detail">No active multi-region CloudTrail trail.</span></li>
+  </ul>
+  <h4>In the console</h4>
+  <ol>
+    <li>Open the CloudTrail console and choose Create trail (trails created in the console cover every region).</li>
+    <li>Choose or create an S3 bucket for the logs and keep Management events with both Read and Write selected.</li>
+    <li>If a trail already exists, edit it and make sure logging is on and Management events include Read and Write.</li>
+  </ol>
+  <h4>From the command line</h4>
+  <pre><code>aws cloudtrail create-trail --name &lt;trail&gt; --s3-bucket-name &lt;bucket&gt; --is-multi-region-trail</code></pre>
+  <pre><code>aws cloudtrail put-event-selectors --trail-name &lt;trail&gt; --event-selectors &#39;[{&#34;ReadWriteType&#34;:&#34;All&#34;,&#34;IncludeManagementEvents&#34;:true}]&#39;</code></pre>
+  <pre><code>aws cloudtrail start-logging --name &lt;trail&gt;</code></pre>
+  <p class="meta">Reference: CIS AWS Foundations 3.0.0 · 3.1 · <a href="https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-a-trail.html">Official documentation</a></p>
+</section>
+<section class="fix" id="fix-5">
+  <header>
+    <span class="sev sev-MEDIUM">MEDIUM</span>
+    <h3>S3 bucket without Block Public Access</h3>
+  </header>
+  <h4>Why it matters</h4>
+  <p>The bucket is not public today, but nothing stops a policy or ACL change from exposing it. Block Public Access is the safety net that prevents that mistake.</p>
+  <h4>Affected resources (4)</h4>
+  <ul class="resources">
+    <li><strong>S3 bucket: acme-invoices [eu-west-1]</strong><span class="detail">Block Public Access is not fully enabled for this bucket.</span></li>
+    <li><strong>S3 bucket: acme-backups [eu-west-1]</strong><span class="detail">Block Public Access is not fully enabled for this bucket.</span></li>
+    <li><strong>S3 bucket: acme-logs [eu-west-1]</strong><span class="detail">Block Public Access is not fully enabled for this bucket.</span></li>
+    <li><strong>S3 bucket: acme-static [eu-west-1]</strong><span class="detail">Block Public Access is not fully enabled for this bucket.</span></li>
+  </ul>
+  <h4>In the console</h4>
+  <ol>
+    <li>Recommended: open the S3 console, choose Block Public Access settings for this account and turn on all four options.</li>
+    <li>If a bucket must stay public on purpose (for example a public website), turn the options on per bucket instead, in each bucket&#39;s Permissions tab.</li>
+  </ol>
+  <h4>From the command line</h4>
+  <pre><code>aws s3control put-public-access-block --account-id &lt;account-id&gt; --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true</code></pre>
+  <p class="meta">Reference: CIS AWS Foundations 3.0.0 · 2.1.4 · <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html">Official documentation</a></p>
+</section>
+
+<h2>All findings</h2>
+<table>
+  <thead><tr><th>Severity</th><th>Resource</th><th>Detail</th><th>Id</th></tr></thead>
+  <tbody>
+    <tr><td><span class="sev sev-CRITICAL">CRITICAL</span></td><td>Security Group: web-servers (sg-0a1b2c3d4e5f60789) [eu-west-1]</td><td>Port 22 (SSH) is open to the whole internet.</td><td><code>aws-open-ssh-eu-west-1-sg-0a1b2c3d4e5f60789</code></td></tr>
+    <tr><td><span class="sev sev-CRITICAL">CRITICAL</span></td><td>Root account: 123456789012</td><td>The root account has no multi-factor authentication.</td><td><code>aws-root-mfa-123456789012</code></td></tr>
+    <tr><td><span class="sev sev-HIGH">HIGH</span></td><td>Account: 123456789012</td><td>No active multi-region CloudTrail trail.</td><td><code>aws-cloudtrail-disabled-123456789012</code></td></tr>
+    <tr><td><span class="sev sev-HIGH">HIGH</span></td><td>IAM user: maria</td><td>Console user without multi-factor authentication.</td><td><code>aws-iam-mfa-maria</code></td></tr>
+    <tr><td><span class="sev sev-HIGH">HIGH</span></td><td>IAM user: deploy-bot</td><td>Console user without multi-factor authentication.</td><td><code>aws-iam-mfa-deploy-bot</code></td></tr>
+    <tr><td><span class="sev sev-MEDIUM">MEDIUM</span></td><td>S3 bucket: acme-invoices [eu-west-1]</td><td>Block Public Access is not fully enabled for this bucket.</td><td><code>aws-s3-public-access-block-acme-invoices</code></td></tr>
+    <tr><td><span class="sev sev-MEDIUM">MEDIUM</span></td><td>S3 bucket: acme-backups [eu-west-1]</td><td>Block Public Access is not fully enabled for this bucket.</td><td><code>aws-s3-public-access-block-acme-backups</code></td></tr>
+    <tr><td><span class="sev sev-MEDIUM">MEDIUM</span></td><td>S3 bucket: acme-logs [eu-west-1]</td><td>Block Public Access is not fully enabled for this bucket.</td><td><code>aws-s3-public-access-block-acme-logs</code></td></tr>
+    <tr><td><span class="sev sev-MEDIUM">MEDIUM</span></td><td>S3 bucket: acme-static [eu-west-1]</td><td>Block Public Access is not fully enabled for this bucket.</td><td><code>aws-s3-public-access-block-acme-static</code></td></tr>
+  </tbody>
+</table>
+
+<h2>What could not be audited</h2>
+<p>These resources or checks could not be read, so any problem in them is missing from this report. It is usually a missing permission.</p>
+<table>
+  <thead><tr><th>Check</th><th>Resource</th><th>Error</th></tr></thead>
+  <tbody>
+    <tr><td>AWS · open-ports</td><td>ap-south-2</td><td>UnauthorizedOperation: region not enabled for this role</td></tr>
+  </tbody>
+</table>
+
+<footer>Read-only audit. Generated by cloudtriage 2.0.0.</footer>
+</main>
+</body>
+</html>

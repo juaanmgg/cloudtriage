@@ -23,7 +23,12 @@ from cloudtriage.core.models import (
     Severity,
 )
 from cloudtriage.cspm_auditor import AWSSecurityAuditor, parse_regions
-from cloudtriage.reporters import CSVReporter, JSONReporter, PDFReporter
+from cloudtriage.reporters import (
+    CSVReporter,
+    HTMLReporter,
+    JSONReporter,
+    PDFReporter,
+)
 from cloudtriage.reporters.base import BaseReporter
 
 # Valores antiguos en español: se siguen aceptando con un aviso de deprecación.
@@ -47,6 +52,7 @@ REPORTERS: dict[str, BaseReporter] = {
     "csv": CSVReporter(),
     "json": JSONReporter(),
     "pdf": PDFReporter(),
+    "html": HTMLReporter(),
 }
 LOGGER = logging.getLogger(__name__)
 
@@ -66,7 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--format",
         dest="report_format",
-        choices=("csv", "pdf", "json", "all"),
+        choices=("csv", "pdf", "json", "html", "all"),
         default="all",
         help="Formato de los reportes (por defecto: all).",
     )
@@ -248,7 +254,9 @@ def generate_reports(
     output_dir: Path,
 ) -> list[Path]:
     """Dispatch the scan report to the selected report generators."""
-    formats = ("csv", "pdf", "json") if report_format == "all" else (report_format,)
+    formats = (
+        ("csv", "pdf", "json", "html") if report_format == "all" else (report_format,)
+    )
     return [
         REPORTERS[format_name].generate(report, output_dir) for format_name in formats
     ]
