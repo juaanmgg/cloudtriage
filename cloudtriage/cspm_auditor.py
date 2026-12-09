@@ -704,6 +704,7 @@ class AWSSecurityAuditor(BaseAuditor):
             description=description,
             timestamp=datetime.now(UTC),
             remediation=remediation,
+            check_id=check_id,
         )
 
 

@@ -24,7 +24,11 @@ class CloudProvider(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class Finding:
-    """A security finding produced by an auditor."""
+    """A security finding produced by an auditor.
+
+    ``check_id`` names the kind of finding (``open-ssh``, ``root-mfa``...) and
+    is the key into :mod:`cloudtriage.catalog`.
+    """
 
     id: str
     provider: CloudProvider
@@ -34,6 +38,7 @@ class Finding:
     description: str
     timestamp: datetime
     remediation: str = ""
+    check_id: str = ""
 
     def to_dict(self) -> dict[str, str]:
         """Return the legacy Spanish keys used by the report writers."""

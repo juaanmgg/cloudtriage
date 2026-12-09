@@ -32,6 +32,7 @@ def sample_findings() -> tuple[Finding, ...]:
             description="Descripción con tilde",
             timestamp=datetime(2026, 11, 13, tzinfo=UTC),
             remediation="Activa MFA",
+            check_id="iam-mfa",
         ),
     )
 
@@ -74,6 +75,7 @@ def test_csv_reporter_writes_typed_finding_fields(tmp_path):
     assert rows[0]["provider"] == "AWS"
     assert rows[0]["severity"] == "HIGH"
     assert rows[0]["remediation"] == "Activa MFA"
+    assert rows[0]["check_id"] == "iam-mfa"
     assert rows[0]["timestamp"] == "2026-11-13T00:00:00+00:00"
 
 
@@ -95,6 +97,7 @@ def test_json_reporter_writes_metadata_findings_and_errors(tmp_path):
     assert finding["severity"] == "HIGH"
     assert finding["description"] == "Descripción con tilde"
     assert finding["timestamp"] == "2026-11-13T00:00:00+00:00"
+    assert finding["check_id"] == "iam-mfa"
     assert payload["errors"] == [
         {
             "provider": "AWS",

@@ -6,6 +6,15 @@ proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- Campo `check_id` en cada hallazgo (JSON) y columna `check_id` al final del
+  CSV: el tipo de hallazgo (`open-ssh`, `root-mfa`...), igual en todos los
+  idiomas. Es aditivo: los ids y el resto de campos no cambian.
+- Catálogo de textos por check en inglés y español (`cloudtriage/catalog/`):
+  título, por qué importa, pasos en consola, comandos CLI, control CIS y
+  documentación oficial. Lo usarán el informe HTML y `--lang`.
+
 ## [2.0.0] - 2026-12-08
 
 ### ⚠️ Cambios incompatibles

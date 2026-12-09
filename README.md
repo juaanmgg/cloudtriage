@@ -112,7 +112,7 @@ Files are named `reporte_seguridad_<YYYYMMDD_HHMMSS>.<ext>` (UTC) and are always
 even with no findings.
 
 - **CSV:** one row per finding (`id`, `provider`, `service`, `resource`, `severity`,
-  `description`, `remediation`, `timestamp`).
+  `description`, `remediation`, `timestamp`, `check_id`).
 - **PDF:** findings coloured by severity, then a section with anything that couldn't be audited.
 - **JSON:** an object with `metadata`, `findings` and `errors`. Finding ids are stable
   across runs (for example `aws-open-ssh-eu-west-1-sg-0123456789abcdef0`), so you can diff two audits.

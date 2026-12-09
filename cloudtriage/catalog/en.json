@@ -1,0 +1,131 @@
+{
+  "s3-public-policy": {
+    "title": "S3 bucket open to the internet through its bucket policy",
+    "impact": "Anyone on the internet can read (and sometimes change) the files in this bucket. Public buckets are one of the most common causes of cloud data leaks.",
+    "console_steps": [
+      "Open the S3 console, select the bucket and go to the Permissions tab.",
+      "Under Bucket policy, remove or restrict the statements whose Principal is \"*\" (for example with a condition on your own account or IP range).",
+      "Under Block public access (bucket settings), turn on all four options and save."
+    ],
+    "cli": [
+      "aws s3api get-bucket-policy --bucket <bucket>",
+      "aws s3api put-public-access-block --bucket <bucket> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 2.1.4"
+  },
+  "container-public": {
+    "title": "Azure blob container readable by anyone",
+    "impact": "Anyone who knows or guesses the URL can download every file in this container without signing in.",
+    "console_steps": [
+      "In the Azure portal, open the storage account and go to Data storage → Containers.",
+      "Select the container, choose Change access level and set it to Private (no anonymous access).",
+      "To block it for the whole account, follow the steps of the 'Storage account allows anonymous blob access' finding."
+    ],
+    "cli": [
+      "az storage container set-permission --name <container> --account-name <account> --public-access off --auth-mode login"
+    ],
+    "docs_url": "https://learn.microsoft.com/azure/storage/blobs/anonymous-read-access-prevent",
+    "cis": "CIS Microsoft Azure Foundations · 3.7"
+  },
+  "open-ssh": {
+    "title": "SSH (port 22) open to the whole internet",
+    "impact": "Automated attacks try passwords and known vulnerabilities against open SSH ports within minutes of them appearing. One weak key or unpatched server is enough to get in.",
+    "console_steps": [
+      "Open the EC2 console in the region shown, go to Security Groups and select the group.",
+      "In Inbound rules, edit the rule for port 22 and replace 0.0.0.0/0 (or ::/0) with your office or VPN range.",
+      "Better still, remove the rule and connect through AWS Systems Manager Session Manager, which needs no open ports."
+    ],
+    "cli": [
+      "aws ec2 revoke-security-group-ingress --region <region> --group-id <sg-id> --protocol tcp --port 22 --cidr 0.0.0.0/0",
+      "aws ec2 revoke-security-group-ingress --region <region> --group-id <sg-id> --ip-permissions 'IpProtocol=tcp,FromPort=22,ToPort=22,Ipv6Ranges=[{CidrIpv6=::/0}]'"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 5.2, 5.3"
+  },
+  "open-rdp": {
+    "title": "Remote Desktop (port 3389) open to the whole internet",
+    "impact": "Exposed Remote Desktop is a favourite entry point for ransomware: attackers scan for it constantly and try stolen or weak passwords.",
+    "console_steps": [
+      "Open the EC2 console in the region shown, go to Security Groups and select the group.",
+      "In Inbound rules, edit the rule for port 3389 and replace 0.0.0.0/0 (or ::/0) with your office or VPN range.",
+      "Better still, remove the rule and use Fleet Manager or Session Manager port forwarding, which need no open ports."
+    ],
+    "cli": [
+      "aws ec2 revoke-security-group-ingress --region <region> --group-id <sg-id> --protocol tcp --port 3389 --cidr 0.0.0.0/0",
+      "aws ec2 revoke-security-group-ingress --region <region> --group-id <sg-id> --ip-permissions 'IpProtocol=tcp,FromPort=3389,ToPort=3389,Ipv6Ranges=[{CidrIpv6=::/0}]'"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 5.2, 5.3"
+  },
+  "root-mfa": {
+    "title": "Root account without multi-factor authentication",
+    "impact": "The root user can do anything in the account, including deleting it. With only a password, a single phishing email or leaked password gives an attacker full control.",
+    "console_steps": [
+      "Sign in as the root user and open Security credentials from the account menu (top right).",
+      "Under Multi-factor authentication (MFA), choose Assign MFA device and register a passkey, security key or authenticator app.",
+      "Store the recovery details safely and stop using the root user for daily work."
+    ],
+    "cli": [],
+    "docs_url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 1.5"
+  },
+  "account-public": {
+    "title": "Storage account allows anonymous blob access",
+    "impact": "Any container in this account can be made public with one click, by mistake or by an attacker. Turning this off blocks anonymous access for the whole account at once.",
+    "console_steps": [
+      "Before changing it, check that no application relies on anonymous access (the Microsoft guide linked below explains how).",
+      "In the Azure portal, open the storage account and go to Settings → Configuration.",
+      "Set Allow Blob anonymous access to Disabled and save."
+    ],
+    "cli": [
+      "az storage account update --name <account> --resource-group <resource-group> --allow-blob-public-access false"
+    ],
+    "docs_url": "https://learn.microsoft.com/azure/storage/blobs/anonymous-read-access-prevent",
+    "cis": "CIS Microsoft Azure Foundations · 3.7"
+  },
+  "iam-mfa": {
+    "title": "IAM user with console access and no multi-factor authentication",
+    "impact": "A stolen or guessed password is enough to sign in to the console with this user's permissions.",
+    "console_steps": [
+      "Open the IAM console, go to Users and select the user.",
+      "In the Security credentials tab, choose Assign MFA device and follow the steps (ask the user to be present).",
+      "Consider a policy that denies everything except setting up MFA until the user has a device."
+    ],
+    "cli": [
+      "aws iam create-virtual-mfa-device --virtual-mfa-device-name <user> --outfile <user>-mfa.png --bootstrap-method QRCodePNG",
+      "aws iam enable-mfa-device --user-name <user> --serial-number arn:aws:iam::<account-id>:mfa/<user> --authentication-code1 <code-1> --authentication-code2 <code-2>"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_enable.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 1.10"
+  },
+  "cloudtrail-disabled": {
+    "title": "CloudTrail is not recording what happens in the account",
+    "impact": "Without a complete trail there is no record of who did what. If something goes wrong you cannot investigate it, and many audits require this log.",
+    "console_steps": [
+      "Open the CloudTrail console and choose Create trail (trails created in the console cover every region).",
+      "Choose or create an S3 bucket for the logs and keep Management events with both Read and Write selected.",
+      "If a trail already exists, edit it and make sure logging is on and Management events include Read and Write."
+    ],
+    "cli": [
+      "aws cloudtrail create-trail --name <trail> --s3-bucket-name <bucket> --is-multi-region-trail",
+      "aws cloudtrail put-event-selectors --trail-name <trail> --event-selectors '[{\"ReadWriteType\":\"All\",\"IncludeManagementEvents\":true}]'",
+      "aws cloudtrail start-logging --name <trail>"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-a-trail.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 3.1"
+  },
+  "s3-public-access-block": {
+    "title": "S3 bucket without Block Public Access",
+    "impact": "The bucket is not public today, but nothing stops a policy or ACL change from exposing it. Block Public Access is the safety net that prevents that mistake.",
+    "console_steps": [
+      "Recommended: open the S3 console, choose Block Public Access settings for this account and turn on all four options.",
+      "If a bucket must stay public on purpose (for example a public website), turn the options on per bucket instead, in each bucket's Permissions tab."
+    ],
+    "cli": [
+      "aws s3control put-public-access-block --account-id <account-id> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 2.1.4"
+  }
+}

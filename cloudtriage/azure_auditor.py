@@ -33,6 +33,9 @@ from cloudtriage.core.models import CloudProvider, Finding, Severity
 LOGGER = logging.getLogger(__name__)
 
 CHECK_STORAGE = "storage-public-access"
+# Tipos de hallazgo del check de Storage (clave en cloudtriage.catalog).
+CHECK_ACCOUNT_PUBLIC = "account-public"
+CHECK_CONTAINER_PUBLIC = "container-public"
 MANAGEMENT_SCOPE = "https://management.azure.com/.default"
 MAX_WORKERS = 10
 PUBLIC_CONTAINER_ACCESS = frozenset({"blob", "container"})
@@ -262,7 +265,7 @@ class AzureSecurityAuditor(BaseAuditor):
         subscription_id: str, account_name: str, *, explicit: bool
     ) -> Finding:
         return Finding(
-            id=f"azure-account-public-{subscription_id}-{account_name}",
+            id=f"azure-{CHECK_ACCOUNT_PUBLIC}-{subscription_id}-{account_name}",
             provider=CloudProvider.AZURE,
             service="Azure Storage",
             resource=f"Storage Account: {account_name} (suscripción {subscription_id})",
@@ -279,6 +282,7 @@ class AzureSecurityAuditor(BaseAuditor):
                 "Deshabilita 'Allow Blob anonymous access' en la cuenta de "
                 "almacenamiento (allowBlobPublicAccess = false)."
             ),
+            check_id=CHECK_ACCOUNT_PUBLIC,
         )
 
     @staticmethod
@@ -297,7 +301,10 @@ class AzureSecurityAuditor(BaseAuditor):
                 "sin definir): la exposición no está confirmada."
             )
         return Finding(
-            id=f"azure-container-public-{subscription_id}-{account_name}-{container_name}",
+            id=(
+                f"azure-{CHECK_CONTAINER_PUBLIC}-{subscription_id}-"
+                f"{account_name}-{container_name}"
+            ),
             provider=CloudProvider.AZURE,
             service="Azure Storage",
             resource=(
@@ -308,4 +315,5 @@ class AzureSecurityAuditor(BaseAuditor):
             description=description,
             timestamp=datetime.now(UTC),
             remediation="Cambia el nivel de acceso público del contenedor a 'Private'.",
+            check_id=CHECK_CONTAINER_PUBLIC,
         )
