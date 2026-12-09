@@ -2,11 +2,11 @@ name: Weekly AWS Security Audit
 
 on:
   schedule:
-    - cron: "17 6 * * 1" # Lunes a las 06:17 UTC
+    - cron: "17 6 * * 1" # Mondays at 06:17 UTC
   workflow_dispatch:
 
 permissions:
-  id-token: write # OIDC: credenciales temporales sin claves estáticas
+  id-token: write # OIDC: temporary credentials, no static keys
   contents: read
 
 concurrency:
@@ -41,17 +41,17 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           role-session-name: cspm-weekly-audit
-          # Región para STS y la llamada inicial a ec2:DescribeRegions; el
-          # escaneo de EC2 recorre todas las regiones habilitadas.
+          # Region for STS and the initial ec2:DescribeRegions call; the EC2
+          # scan covers every enabled region.
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
 
-      # Código 1 si hay hallazgos CRITICAL (el job falla a propósito; tiene
-      # prioridad) y 2 si hubo un error de configuración/credenciales o algún
-      # recurso, región o check no se pudo auditar (--fail-on-errors): sin
-      # permisos no hay auditoría, y eso tiene que verse.
+      # Exit 1 on CRITICAL findings (the job fails on purpose; it takes
+      # precedence) and 2 on a configuration/credential error or when a
+      # resource, region or check could not be audited (--fail-on-errors):
+      # without permissions there is no audit, and that has to show.
       - name: Run CSPM auditor
         run: >-
-          python main.py --output-dir reportes
+          python main.py --output-dir reports
           --fail-on-severity CRITICAL --fail-on-errors
 
       - name: Upload security reports
@@ -60,8 +60,9 @@ jobs:
         with:
           name: security-reports
           path: |
-            reportes/*.csv
-            reportes/*.json
-            reportes/*.pdf
+            reports/*.csv
+            reports/*.json
+            reports/*.pdf
+            reports/*.html
           if-no-files-found: warn
           retention-days: 30

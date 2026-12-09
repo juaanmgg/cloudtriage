@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from cloudtriage import __version__
-from cloudtriage.catalog import Language
 from cloudtriage.core.models import (
     CloudProvider,
     Finding,
@@ -120,16 +119,10 @@ def example_report() -> ScanReport:
 
 
 def main() -> None:
-    """Write docs/example-report.html (English) and .es.html (Spanish)."""
-    report = example_report()
-    outputs: dict[Language, str] = {
-        "en": "example-report.html",
-        "es": "example-report.es.html",
-    }
-    for language, name in outputs.items():
-        path = DOCS / name
-        path.write_text(HTMLReporter(language).render(report), encoding="utf-8")
-        print(f"Escrito {path}")
+    """Write docs/example-report.html."""
+    path = DOCS / "example-report.html"
+    path.write_text(HTMLReporter().render(example_report()), encoding="utf-8")
+    print(f"Wrote {path}")
 
 
 if __name__ == "__main__":

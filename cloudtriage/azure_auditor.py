@@ -33,7 +33,7 @@ from cloudtriage.core.models import CloudProvider, Finding, Severity
 LOGGER = logging.getLogger(__name__)
 
 CHECK_STORAGE = "storage-public-access"
-# Tipos de hallazgo del check de Storage (clave en cloudtriage.catalog).
+# Finding types of the Storage check (keys in cloudtriage.catalog).
 CHECK_ACCOUNT_PUBLIC = "account-public"
 CHECK_CONTAINER_PUBLIC = "container-public"
 MANAGEMENT_SCOPE = "https://management.azure.com/.default"
@@ -53,8 +53,8 @@ def parse_subscription_id(value: str) -> str:
     subscription_id = value.strip()
     if not SUBSCRIPTION_ID_PATTERN.match(subscription_id):
         raise ConfigurationError(
-            f"Id de suscripción de Azure inválido: {value!r}. "
-            "Debe ser un GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)."
+            f"Invalid Azure subscription id: {value!r}. "
+            "It must be a GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)."
         )
     return subscription_id
 
@@ -64,7 +64,7 @@ def resource_group_from_id(resource_id: str) -> str:
     match = RESOURCE_GROUP_PATTERN.search(resource_id or "")
     if match is None:
         raise ResourceAccessError(
-            f"No se pudo obtener el resource group del id {resource_id!r}."
+            f"Could not get the resource group from id {resource_id!r}."
         )
     return match.group(1)
 
@@ -135,7 +135,7 @@ class AzureSecurityAuditor(BaseAuditor):
         """Map Azure SDK exceptions to domain exceptions."""
         if isinstance(error, ClientAuthenticationError):
             return AuthenticationError(
-                f"No se pudieron validar las credenciales de Azure: "
+                f"Could not validate the Azure credentials: "
                 f"{short_message(error)}"
             )
         if isinstance(error, AzureError):
@@ -148,12 +148,12 @@ class AzureSecurityAuditor(BaseAuditor):
             self.credential.get_token(MANAGEMENT_SCOPE)
         except ClientAuthenticationError as error:
             raise AuthenticationError(
-                f"No se pudieron validar las credenciales de Azure: "
+                f"Could not validate the Azure credentials: "
                 f"{short_message(error)}"
             ) from error
         except AzureError as error:
             raise ResourceAccessError(
-                f"No se pudo obtener un token de Azure: {short_message(error)}"
+                f"Could not get an Azure token: {short_message(error)}"
             ) from error
 
     def resolve_subscriptions(self) -> list[str]:
@@ -169,11 +169,11 @@ class AzureSecurityAuditor(BaseAuditor):
         ]
         if not subscriptions:
             raise ConfigurationError(
-                "La identidad de Azure no tiene acceso a ninguna suscripción activa. "
-                "Define AZURE_SUBSCRIPTION_ID o --azure-subscription y asigna el rol "
-                "Reader en la suscripción."
+                "The Azure identity has no access to any active subscription. "
+                "Set AZURE_SUBSCRIPTION_ID or --azure-subscription and assign the "
+                "Reader role on the subscription."
             )
-        LOGGER.info("Suscripciones de Azure a auditar: %s", ", ".join(subscriptions))
+        LOGGER.info("Azure subscriptions to audit: %s", ", ".join(subscriptions))
         return subscriptions
 
     def check_storage_public_access(self) -> Iterator[Finding]:
@@ -197,7 +197,7 @@ class AzureSecurityAuditor(BaseAuditor):
         self.subscription_ids = self.resolve_subscriptions()
         failed = 0
         for subscription_id in self.subscription_ids:
-            LOGGER.info("Auditando Storage Accounts de %s...", subscription_id)
+            LOGGER.info("Auditing storage accounts in %s...", subscription_id)
             try:
                 yield from self._audit_subscription(subscription_id)
             except (AzureError, ResourceAccessError) as error:
@@ -206,7 +206,7 @@ class AzureSecurityAuditor(BaseAuditor):
                     CHECK_STORAGE, f"subscription/{subscription_id}", error
                 )
         if failed == len(self.subscription_ids):
-            raise ResourceAccessError("No se pudo auditar ninguna suscripción.")
+            raise ResourceAccessError("No subscription could be audited.")
 
     def _audit_subscription(self, subscription_id: str) -> Iterator[Finding]:
         client = self._storage_client_factory(self.credential, subscription_id)
@@ -215,14 +215,14 @@ class AzureSecurityAuditor(BaseAuditor):
             allow_public = model_property(account, "allow_blob_public_access")
             if allow_public is False:
                 continue
-            # Sin valor explícito no está deshabilitado: el script de remediación
-            # y la Azure Policy de Microsoft lo tratan como no conforme.
+            # Without an explicit value it is not disabled: Microsoft's remediation
+            # script and Azure Policy treat it as non-compliant.
             yield self._account_finding(
                 subscription_id, str(account.name), explicit=allow_public is True
             )
             if enum_text(model_property(account, "kind")) != "FileStorage":
                 allowing.append(account)
-        # Los clientes del SDK de Azure son thread-safe.
+        # Azure SDK clients are thread-safe.
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             for findings in executor.map(
                 lambda account: self._container_findings(
@@ -268,19 +268,21 @@ class AzureSecurityAuditor(BaseAuditor):
             id=f"azure-{CHECK_ACCOUNT_PUBLIC}-{subscription_id}-{account_name}",
             provider=CloudProvider.AZURE,
             service="Azure Storage",
-            resource=f"Storage Account: {account_name} (suscripción {subscription_id})",
+            resource=(
+                f"Storage account: {account_name} (subscription {subscription_id})"
+            ),
             severity=Severity.HIGH,
             description=(
-                "La cuenta de almacenamiento permite acceso público anónimo a blobs "
+                "The storage account allows anonymous public access to blobs "
                 "(allowBlobPublicAccess = true)."
                 if explicit
-                else "La cuenta de almacenamiento no deshabilita explícitamente el "
-                "acceso público anónimo a blobs (allowBlobPublicAccess sin definir)."
+                else "The storage account does not explicitly disable anonymous "
+                "public access to blobs (allowBlobPublicAccess is not set)."
             ),
             timestamp=datetime.now(UTC),
             remediation=(
-                "Deshabilita 'Allow Blob anonymous access' en la cuenta de "
-                "almacenamiento (allowBlobPublicAccess = false)."
+                "Disable 'Allow Blob anonymous access' on the storage account "
+                "(allowBlobPublicAccess = false)."
             ),
             check_id=CHECK_ACCOUNT_PUBLIC,
         )
@@ -294,11 +296,11 @@ class AzureSecurityAuditor(BaseAuditor):
         *,
         explicit: bool,
     ) -> Finding:
-        description = f"El contenedor permite acceso público anónimo ({access})."
+        description = f"The container allows anonymous public access ({access})."
         if not explicit:
             description += (
-                " La cuenta no lo deshabilita explícitamente (allowBlobPublicAccess "
-                "sin definir): la exposición no está confirmada."
+                " The account does not explicitly disable it (allowBlobPublicAccess "
+                "is not set): the exposure is not confirmed."
             )
         return Finding(
             id=(
@@ -308,12 +310,14 @@ class AzureSecurityAuditor(BaseAuditor):
             provider=CloudProvider.AZURE,
             service="Azure Storage",
             resource=(
-                f"Contenedor: {account_name}/{container_name} "
-                f"(suscripción {subscription_id})"
+                f"Container: {account_name}/{container_name} "
+                f"(subscription {subscription_id})"
             ),
             severity=Severity.CRITICAL if explicit else Severity.HIGH,
             description=description,
             timestamp=datetime.now(UTC),
-            remediation="Cambia el nivel de acceso público del contenedor a 'Private'.",
+            remediation=(
+                "Change the container's public access level to 'Private'."
+            ),
             check_id=CHECK_CONTAINER_PUBLIC,
         )

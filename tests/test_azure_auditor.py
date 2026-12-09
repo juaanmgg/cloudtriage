@@ -156,8 +156,8 @@ def test_unset_allow_blob_public_access_counts_as_not_disallowed():
         (f"azure-account-public-{SUB_A}-legada", "HIGH"),
         (f"azure-container-public-{SUB_A}-legada-publico", "HIGH"),
     ]
-    assert "no deshabilita explícitamente" in findings[0].description
-    assert "no está confirmada" in findings[1].description
+    assert "does not explicitly disable" in findings[0].description
+    assert "not confirmed" in findings[1].description
     client.blob_containers.list.assert_called_once()
 
 
@@ -205,7 +205,7 @@ def test_detects_public_container_as_critical(level):
     ]
     assert container_findings[0].severity.value == "CRITICAL"
     assert container_findings[0].description == (
-        f"El contenedor permite acceso público anónimo ({level})."
+        f"The container allows anonymous public access ({level})."
     )
     # El resource group se saca del id de la cuenta.
     client.blob_containers.list.assert_called_once_with("RG-Prod", "cuenta")

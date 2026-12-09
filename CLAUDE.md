@@ -24,8 +24,8 @@ Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) de
 Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.
 
 ## Documentación
-`README.md` está en inglés y es también la página de PyPI (por eso sus enlaces son absolutos);
-`README.es.md` es la versión en español. Cualquier cambio de checks, flags o permisos va en los dos.
+`README.md` está en inglés y es también la página de PyPI (por eso sus enlaces son absolutos).
+Cualquier cambio de checks, flags o permisos va en él. No hay versión en español.
 
 ## Publicar una versión
 1. PR que sube `__version__` en `cloudtriage/core/__init__.py` y pone fecha a la sección del
@@ -62,7 +62,7 @@ Para añadir uno, usa la skill `.claude/skills/cspm-nuevo-check`.
 - Se registra en `audit()` con `yield from self.run_check("<check>", self.check_xxx)`.
 - Es un generador de `Finding`. En AWS se construye con `self._finding(check_id, resource_id, ...)`;
   todo `Finding` lleva su `check_id`, que es la clave en el catálogo (`cloudtriage/catalog/`:
-  `CHECK_IDS` y una entrada en `en.json` y `es.json`).
+  `CHECK_IDS` y una entrada en `checks.json`).
 - Formato del id: `aws-<check-id>-<resource-id>` / `azure-<check-id>-<...>`.
   Debe ser **estable y único** (incluye la región o la suscripción si hace falta), porque es la clave entre ejecuciones.
 - Los recursos regionales de AWS recorren `self.resolve_regions()` en paralelo
@@ -74,13 +74,16 @@ Para añadir uno, usa la skill `.claude/skills/cspm-nuevo-check`.
   en el docstring del check (ver la «severity matrix» de `check_public_s3_buckets`).
 
 ## Idioma y estilo
-- Docstrings en inglés. Comentarios, mensajes de log, descripciones y remediaciones de los
-  hallazgos, y textos de la CLI en **español**. La Fase 2 del roadmap unificará el idioma;
-  hasta entonces, sigue este criterio.
+- **El producto es solo en inglés** (decisión de Juan, ver `docs/decisions.md`): docstrings,
+  comentarios, mensajes de log, descripciones y remediaciones de los hallazgos, textos de la
+  CLI y de los informes, catálogo, README y CHANGELOG. No se añade un segundo idioma.
+- El trabajo interno con Juan sigue en español: este fichero, `docs/decisions.md`,
+  `docs/roadmap.md`, los mensajes de commit y la descripción de los PR.
 - Type hints completos (mypy strict). Los modelos son `@dataclass(frozen=True, slots=True)`.
 - Commits: Conventional Commits en español, por ejemplo `fix(azure): ...`, `feat(aws): ...`, `ci: ...`, `docs: ...`.
 - Si un cambio es visible para el usuario, se añade al `CHANGELOG.md` (Keep a Changelog, SemVer).
-  Los cambios incompatibles van en «⚠️ Cambios incompatibles» con su migración.
+  Los cambios incompatibles van en «⚠️ Breaking changes» con su migración; la sección
+  sin publicar se llama `## [Unreleased]`.
 
 ## Tests
 - Ningún test llega a la nube real. `conftest.py` pone credenciales ficticias y prohíbe el

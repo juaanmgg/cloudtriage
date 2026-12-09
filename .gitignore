@@ -14,7 +14,9 @@ venv/
 reporte_seguridad_*.csv
 reporte_seguridad_*.pdf
 reporte_seguridad_*.json
+reporte_seguridad_*.html
 reportes/
+reports/
 tmp/
 temp/
 # Empaquetado

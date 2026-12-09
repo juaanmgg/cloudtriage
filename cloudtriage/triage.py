@@ -20,7 +20,7 @@ SEVERITY_ORDER: tuple[Severity, ...] = (
     Severity.LOW,
     Severity.INFO,
 )
-# Con 3 o más hallazgos HIGH la nota baja de C a D.
+# With 3 or more HIGH findings the grade drops from C to D.
 HIGH_FINDINGS_FOR_D = 3
 TOP_FIXES = 5
 

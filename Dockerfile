@@ -5,8 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Fuente Unicode para el reporte PDF (python:3.11-slim no trae ninguna).
-# El test -f hace fallar el build si cambia la ruta que busca PDFReporter.
+# Unicode font for the PDF report (python:3.11-slim ships none).
+# The test -f fails the build if the path PDFReporter looks for changes.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \

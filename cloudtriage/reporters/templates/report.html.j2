@@ -1,4 +1,4 @@
-{#- Informe HTML de cloudtriage. Autoescape activo: no uses |safe con datos de la cuenta. -#}
+{#- cloudtriage HTML report. Autoescape is on: never use |safe with account data. -#}
 {%- macro fix_title(fix) -%}
 {%- set info = infos[fix.check_id] -%}
 {{ info.title if info else t.other_findings ~ ": " ~ fix.findings[0].description }}
@@ -7,7 +7,7 @@
 {{ n }} {{ t.resource if n == 1 else t.resources }}
 {%- endmacro -%}
 <!DOCTYPE html>
-<html lang="{{ lang }}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -9,7 +9,7 @@
 
 **En un minuto y con solo lectura, sabes las 5 cosas que más riesgo tienen en tu AWS o
 Azure y cómo arreglarlas, sin ruido.** Para equipos pequeños sin especialista en
-seguridad y para los consultores que les auditan, en inglés y en español.
+seguridad y para los consultores que les auditan, en inglés.
 
 No competimos en número de checks con Prowler (2.500+ checks gratis). Competimos en
 cero falsos positivos, en un informe que entiende alguien que no es de seguridad y en
@@ -33,8 +33,8 @@ Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.
 ## Fase B · v2.1 El informe como producto (semanas 3–5)
 
 - [x] Informe HTML de un solo fichero: «Top 5 de arreglos», nota de A a F y hallazgos por urgencia.
-- [ ] Remediación paso a paso por hallazgo (consola y CLI) y una frase de impacto en lenguaje de negocio.
-- [ ] `--lang en|es` para todos los textos de usuario.
+- [x] Remediación paso a paso por hallazgo (consola y CLI) y una frase de impacto en lenguaje de negocio.
+- [x] ~~`--lang en|es`~~ Todo en inglés (decisión de Juan del 2026-12-09).
 
 Condición: tres personas que no son de seguridad entienden su informe sin preguntar.
 

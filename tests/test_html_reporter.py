@@ -3,8 +3,6 @@
 import re
 from datetime import UTC, datetime
 
-import pytest
-
 from cloudtriage.catalog import load_catalog
 from cloudtriage.core.models import (
     CloudProvider,
@@ -28,7 +26,7 @@ def finding(check_id, severity, resource, description="detalle"):
         severity=severity,
         description=description,
         timestamp=GENERATED_AT,
-        remediation="arréglalo",
+        remediation="fix it",
         check_id=check_id,
     )
 
@@ -58,7 +56,7 @@ def test_generate_writes_html_file(tmp_path):
 
 
 def test_no_findings_shows_grade_a_and_good_message():
-    html = HTMLReporter("en").render(report())
+    html = HTMLReporter().render(report())
 
     assert "grade-A" in html
     assert "No problems found" in html
@@ -72,16 +70,16 @@ def test_top_fixes_group_resources_and_follow_priority():
         finding("open-ssh", Severity.CRITICAL, "sg-2"),
         finding("root-mfa", Severity.CRITICAL, "123"),
     ]
-    catalog = load_catalog("es")
+    catalog = load_catalog()
 
-    html = HTMLReporter("es").render(report(findings))
+    html = HTMLReporter().render(report(findings))
 
     top = top_section(html)
     assert top.index(catalog["open-ssh"].title) < top.index(catalog["root-mfa"].title)
     assert top.index(catalog["root-mfa"].title) < top.index(
         catalog["s3-public-access-block"].title
     )
-    assert "2 recursos" in top
+    assert "2 resources" in top
     assert "grade-F" in html
 
 
@@ -96,17 +94,17 @@ def test_top_is_limited_to_five_fixes():
     ]
     findings = [finding(c, Severity.CRITICAL, str(i)) for i, c in enumerate(check_ids)]
 
-    html = HTMLReporter("en").render(report(findings))
+    html = HTMLReporter().render(report(findings))
 
     assert top_section(html).count("<li>") == 5
     # La sexta sigue teniendo su ficha con los pasos.
-    assert load_catalog("en")["iam-mfa"].title in html
+    assert load_catalog()["iam-mfa"].title in html
 
 
 def test_fix_card_has_steps_cli_and_reference():
-    info = load_catalog("en")["open-ssh"]
+    info = load_catalog()["open-ssh"]
 
-    html = HTMLReporter("en").render(report([finding("open-ssh", Severity.CRITICAL, "sg-1")]))
+    html = HTMLReporter().render(report([finding("open-ssh", Severity.CRITICAL, "sg-1")]))
 
     assert info.impact in html
     assert info.console_steps[0] in html
@@ -129,7 +127,7 @@ def test_values_from_the_account_are_escaped():
 
 
 def test_partial_errors_mark_the_grade_incomplete():
-    html = HTMLReporter("en").render(
+    html = HTMLReporter().render(
         report(
             [finding("iam-mfa", Severity.HIGH, "ana")],
             errors=[ScanError(CloudProvider.AWS, "public-s3", "bucket", "AccessDenied")],
@@ -142,36 +140,33 @@ def test_partial_errors_mark_the_grade_incomplete():
 
 
 def test_finding_without_catalog_entry_falls_back_to_its_own_texts():
-    html = HTMLReporter("en").render(
-        report([finding("custom-check", Severity.LOW, "r1", description="algo raro")])
+    html = HTMLReporter().render(
+        report([finding("custom-check", Severity.LOW, "r1", description="something odd")])
     )
 
-    assert "Other findings: algo raro" in html
-    assert "arréglalo" in html
+    assert "Other findings: something odd" in html
+    assert "fix it" in html
 
 
-@pytest.mark.parametrize("language", ["en", "es"])
-def test_page_is_self_contained(language):
-    html = HTMLReporter(language).render(
+def test_page_is_self_contained():
+    html = HTMLReporter().render(
         report(
             [finding("root-mfa", Severity.CRITICAL, "123")],
             providers=(CloudProvider.AWS, CloudProvider.AZURE),
         )
     )
 
-    assert f'<html lang="{language}">' in html
+    assert '<html lang="en">' in html
     assert "<script" not in html
     assert not re.search(r'(src|href)="(?!#|https://)', html)
     assert "<link" not in html
 
 
-def test_example_report_script_renders_both_languages(tmp_path, monkeypatch):
+def test_example_report_script_writes_the_page(tmp_path, monkeypatch):
     from scripts import example_report
 
     monkeypatch.setattr(example_report, "DOCS", tmp_path)
     example_report.main()
 
-    english = (tmp_path / "example-report.html").read_text(encoding="utf-8")
-    spanish = (tmp_path / "example-report.es.html").read_text(encoding="utf-8")
-    assert "Fix these first" in english
-    assert "Arregla esto primero" in spanish
+    html = (tmp_path / "example-report.html").read_text(encoding="utf-8")
+    assert "Fix these first" in html

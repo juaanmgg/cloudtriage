@@ -151,7 +151,7 @@ def test_public_policy_is_critical(fake_session):
 
     assert finding.severity.value == "CRITICAL"
     assert finding.id == "aws-s3-public-policy-web"
-    assert finding.resource == "Bucket S3: web [eu-west-1]"
+    assert finding.resource == "S3 bucket: web [eu-west-1]"
 
 
 @pytest.mark.parametrize("public", [False, None])  # None = NoSuchBucketPolicy
@@ -165,7 +165,7 @@ def test_not_blocked_but_not_public_is_medium(fake_session, public):
 
     assert finding.severity.value == "MEDIUM"
     assert finding.id == "aws-s3-public-access-block-b"
-    assert "no tiene bloqueado el acceso público" in finding.description
+    assert "does not block public access" in finding.description
 
 
 def test_bucket_pab_complete_produces_no_finding(fake_session):
@@ -234,7 +234,7 @@ def test_public_policy_with_restrict_public_buckets_is_not_critical(fake_session
 
     assert finding.severity.value == "MEDIUM"
     assert finding.id == "aws-s3-public-access-block-web"
-    assert "Su política es pública" in finding.description
+    assert "Its policy is public" in finding.description
 
 
 # ---------------------------------------------------------------------------
@@ -275,7 +275,7 @@ def test_falls_back_to_get_bucket_location(fake_session):
     _, [finding] = run(fake_session)
 
     global_s3.get_bucket_location.assert_called_once_with(Bucket="legacy")
-    assert finding.resource == "Bucket S3: legacy [eu-west-1]"
+    assert finding.resource == "S3 bucket: legacy [eu-west-1]"
 
 
 # ---------------------------------------------------------------------------

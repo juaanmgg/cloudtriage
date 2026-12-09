@@ -141,7 +141,7 @@ def test_finding_includes_region_in_id_and_resource(fake_session):
     assert finding.id == "aws-open-ssh-eu-west-1-sg-9"
     assert finding.resource == "Security Group: bastion (sg-9) [eu-west-1]"
     assert finding.severity.value == "CRITICAL"
-    assert finding.description == "El puerto 22 (SSH) está expuesto a todo Internet."
+    assert finding.description == "Port 22 (SSH) is open to the whole Internet."
 
 
 def test_detects_rdp_and_ssh_in_the_same_group(fake_session):
@@ -154,7 +154,7 @@ def test_detects_rdp_and_ssh_in_the_same_group(fake_session):
         "aws-open-ssh-us-east-1-sg-1",
     ]
     rdp = next(f for f in findings if "rdp" in f.id)
-    assert rdp.description == "El puerto 3389 (RDP) está expuesto a todo Internet."
+    assert rdp.description == "Port 3389 (RDP) is open to the whole Internet."
 
 
 def test_one_finding_per_group_and_port_even_with_several_rules(fake_session):

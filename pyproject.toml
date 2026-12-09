@@ -23,8 +23,8 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Topic :: Security",
 ]
-# Rangos compatibles para convivir con otros paquetes al instalar con pip.
-# Las versiones exactas que prueba el CI están en requirements.txt.
+# Compatible ranges, so it can live next to other packages in a pip install.
+# The exact versions tested in CI are pinned in requirements.txt.
 dependencies = [
     "azure-core>=1.41.0,<2",
     "azure-identity>=1.27.1,<2",

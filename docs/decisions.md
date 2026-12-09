@@ -5,6 +5,7 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | **Solo inglés** (elegido por Juan): CLI, logs, hallazgos, informes, catálogo (`checks.json`), README y CHANGELOG. Se eliminan `README.es.md`, el catálogo en español y el plan de `--lang`. Sustituye a las decisiones de idioma por `LANG`, catálogo por idioma e inglés «de primera». El trabajo interno (CLAUDE.md, decisiones, roadmap, commits y PRs) sigue en español. | Un solo idioma, el más internacional, ahorra mantener dos versiones de cada texto y cada check nuevo cuesta la mitad. Ids, severidades, esquema JSON y códigos de salida no cambian. |
 | 2026-12 | Fase B (aprobada por Juan): nota global con letra A–F según la peor severidad (con asterisco si la auditoría está incompleta), no 0–100. | Sin contar los recursos revisados, un número sería precisión inventada. El 0–100 llega cuando se cuenten (fase C). |
 | 2026-12 | El «Top 5» agrupa hallazgos por `check_id` (un arreglo, no un recurso), ordenados por severidad y después por el orden de `CHECK_IDS`. | Cinco grupos de seguridad con SSH abierto son una sola tarea para quien lee el informe. |
 | 2026-12 | Los textos de cada check viven en un catálogo JSON por idioma (`cloudtriage/catalog/`), enlazado por el campo `check_id` del hallazgo. | Un traductor no toca Python, el informe y `--lang` comparten la misma fuente, y un test impide añadir un check sin sus textos. |

@@ -10,18 +10,18 @@ from cloudtriage.core.models import ScanReport, Severity
 
 from .base import BaseReporter
 
-# Variable de entorno para forzar la fuente TTF del PDF.
+# Environment variable that forces the PDF's TTF font.
 FONT_ENV_VAR = "CSPM_PDF_FONT"
 
-# Rutas candidatas ordenadas por plataforma y distribución.
-# Windows primero, luego Linux/Debian, luego macOS.
+# Candidate paths by platform and distribution:
+# Windows first, then Linux/Debian, then macOS.
 _WINDOWS_FONTS = Path(r"C:\Windows\Fonts")
 FONT_CANDIDATES = (
-    # Windows – fuentes comunes con soporte Unicode completo
+    # Windows: common fonts with full Unicode support
     _WINDOWS_FONTS / "seguiemj.ttf",
     _WINDOWS_FONTS / "segoeui.ttf",
     _WINDOWS_FONTS / "arial.ttf",
-    # Linux – DejaVu (disponible en la mayoría de distribuciones)
+    # Linux: DejaVu (available in most distributions)
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
     Path("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"),
     # macOS
@@ -46,7 +46,7 @@ class PDFReporter(BaseReporter):
         pdf.cell(
             0,
             10,
-            "Auditoría de Seguridad CSPM",
+            "cloudtriage security audit",
             new_x="LMARGIN",
             new_y="NEXT",
             align="C",
@@ -56,8 +56,8 @@ class PDFReporter(BaseReporter):
         pdf.cell(
             0,
             6,
-            f"Generado: {metadata.generated_at.isoformat()} · "
-            f"versión {metadata.tool_version}",
+            f"Generated: {metadata.generated_at.isoformat()} · "
+            f"version {metadata.tool_version}",
             new_x="LMARGIN",
             new_y="NEXT",
             align="C",
@@ -69,7 +69,7 @@ class PDFReporter(BaseReporter):
             pdf.cell(
                 0,
                 8,
-                "No se encontraron hallazgos.",
+                "No findings.",
                 new_x="LMARGIN",
                 new_y="NEXT",
             )
@@ -95,7 +95,7 @@ class PDFReporter(BaseReporter):
             pdf.multi_cell(
                 0,
                 6,
-                f"Detalle: {finding.description}",
+                f"Detail: {finding.description}",
                 new_x="LMARGIN",
                 new_y="NEXT",
             )
@@ -103,7 +103,7 @@ class PDFReporter(BaseReporter):
                 pdf.multi_cell(
                     0,
                     6,
-                    f"Remediación: {finding.remediation}",
+                    f"Remediation: {finding.remediation}",
                     new_x="LMARGIN",
                     new_y="NEXT",
                 )
@@ -123,7 +123,7 @@ class PDFReporter(BaseReporter):
         pdf.cell(
             0,
             10,
-            "Errores durante el escaneo",
+            "Errors during the scan",
             new_x="LMARGIN",
             new_y="NEXT",
         )
@@ -131,8 +131,8 @@ class PDFReporter(BaseReporter):
         pdf.multi_cell(
             0,
             5,
-            "Los siguientes recursos o checks no se pudieron auditar; "
-            "sus posibles hallazgos no aparecen en este reporte.",
+            "The following resources or checks could not be audited; "
+            "any findings they may have are missing from this report.",
             new_x="LMARGIN",
             new_y="NEXT",
         )
@@ -155,17 +155,16 @@ class PDFReporter(BaseReporter):
             font = Path(override).expanduser()
             if not font.is_file():
                 raise ConfigurationError(
-                    f"{FONT_ENV_VAR}={override} no apunta a un fichero de fuente "
-                    "existente. Indica la ruta a una fuente TrueType (.ttf) "
-                    "con soporte Unicode."
+                    f"{FONT_ENV_VAR}={override} does not point to an existing font "
+                    "file. Set it to the path of a TrueType (.ttf) font "
+                    "with Unicode support."
                 )
             return font
         for candidate in FONT_CANDIDATES:
             if candidate.is_file():
                 return candidate
         raise ConfigurationError(
-            "No se encontró una fuente TrueType compatible con Unicode para el "
-            "reporte PDF. Instala DejaVu (Debian/Ubuntu: apt-get install "
-            f"fonts-dejavu-core), define {FONT_ENV_VAR} con la ruta a un .ttf "
-            "o usa --format csv/json."
+            "No Unicode TrueType font was found for the PDF report. Install "
+            "DejaVu (Debian/Ubuntu: apt-get install fonts-dejavu-core), set "
+            f"{FONT_ENV_VAR} to the path of a .ttf, or use --format csv/json."
         )
