@@ -23,6 +23,7 @@ Escribe y confirma con el usuario:
 - Hallazgos con `self._finding(...)`: descripción y remediación en español, concretas y accionables.
 - Lógica pura (evaluar una regla o una política) en funciones de módulo, para testearlas sin mocks.
 - Docstring en inglés con la matriz de severidad.
+- Catálogo: añade el `check_id` a `CHECK_IDS` en `cloudtriage/catalog/__init__.py` (en su lugar de prioridad para el «Top 5») y una entrada en `cloudtriage/catalog/en.json` y `es.json` con título, impacto en lenguaje de negocio, pasos en consola, comandos CLI (puede ser `[]`), enlace a la documentación oficial y control CIS. `tests/test_catalog.py` falla si falta.
 
 ## 3. Tests (`tests/test_<proveedor>_<servicio>.py`)
 Como mínimo:

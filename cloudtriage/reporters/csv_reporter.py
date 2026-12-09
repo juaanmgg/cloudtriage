@@ -16,6 +16,7 @@ FIELDS = [
     "description",
     "remediation",
     "timestamp",
+    "check_id",
 ]
 
 
@@ -47,4 +48,5 @@ class CSVReporter(BaseReporter):
             "description": finding.description,
             "remediation": finding.remediation,
             "timestamp": finding.timestamp.isoformat(),
+            "check_id": finding.check_id,
         }

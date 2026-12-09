@@ -161,7 +161,7 @@ Los ficheros se llaman `reporte_seguridad_<AAAAMMDD_HHMMSS>.<ext>` (hora UTC) y 
 generan siempre, también cuando no hay hallazgos.
 
 - **CSV:** una fila por hallazgo (`id`, `provider`, `service`, `resource`,
-  `severity`, `description`, `remediation`, `timestamp`). No incluye los errores.
+  `severity`, `description`, `remediation`, `timestamp`, `check_id`). No incluye los errores.
 - **PDF:** hallazgos coloreados por severidad y, al final, la sección
   *Errores durante el escaneo*.
 - **JSON:**
@@ -184,7 +184,8 @@ generan siempre, también cuando no hay hallazgos.
         "severity": "CRITICAL",
         "description": "El puerto 22 (SSH) está expuesto a todo Internet.",
         "timestamp": "2026-12-02T10:00:00+00:00",
-        "remediation": "Restringe el puerto 22 a redes de administración conocidas o usa un bastión / Session Manager."
+        "remediation": "Restringe el puerto 22 a redes de administración conocidas o usa un bastión / Session Manager.",
+        "check_id": "open-ssh"
       }
     ],
     "errors": [

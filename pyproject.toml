@@ -47,5 +47,8 @@ Changelog = "https://github.com/juaanmgg/cloudtriage/blob/main/CHANGELOG.md"
 [tool.setuptools.packages.find]
 include = ["cloudtriage*"]
 
+[tool.setuptools.package-data]
+"cloudtriage.catalog" = ["*.json"]
+
 [tool.setuptools.dynamic]
 version = { attr = "cloudtriage.core.__version__" }

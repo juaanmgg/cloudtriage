@@ -59,7 +59,9 @@ Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.
 ## Convenciones de un check
 Para añadir uno, usa la skill `.claude/skills/cspm-nuevo-check`.
 - Se registra en `audit()` con `yield from self.run_check("<check>", self.check_xxx)`.
-- Es un generador de `Finding`. En AWS se construye con `self._finding(check_id, resource_id, ...)`.
+- Es un generador de `Finding`. En AWS se construye con `self._finding(check_id, resource_id, ...)`;
+  todo `Finding` lleva su `check_id`, que es la clave en el catálogo (`cloudtriage/catalog/`:
+  `CHECK_IDS` y una entrada en `en.json` y `es.json`).
 - Formato del id: `aws-<check-id>-<resource-id>` / `azure-<check-id>-<...>`.
   Debe ser **estable y único** (incluye la región o la suscripción si hace falta), porque es la clave entre ejecuciones.
 - Los recursos regionales de AWS recorren `self.resolve_regions()` en paralelo
