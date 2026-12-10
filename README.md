@@ -52,6 +52,8 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | AWS | `open-database-port` | CRITICAL | Security groups with a database port (3306, 5432, 1433, 27017, 6379) open to the internet: one finding per group listing every exposed port. |
 | AWS | `s3-public-policy` | CRITICAL | Bucket made public by its policy, unless `RestrictPublicBuckets` is on for the account or bucket. |
 | AWS | `s3-public-access-block` | MEDIUM | Bucket without effective Block Public Access (account + bucket), even if it isn't public yet. |
+| AWS | `rds-public` | CRITICAL / HIGH | Publicly accessible RDS instance: CRITICAL when a security group opens its port to the internet, HIGH otherwise. CIS AWS 2.3.3. |
+| AWS | `ebs-snapshot-public`, `rds-snapshot-public` | CRITICAL | EBS, RDS or Aurora snapshot that any AWS account can restore. Snapshots shared with specific accounts are not flagged. |
 | AWS | `cloudtrail-disabled` | HIGH / MEDIUM | No active multi-region trail (HIGH), or one that doesn't log all read and write management events (MEDIUM). CIS AWS 3.1. |
 | Azure | `account-public` | HIGH | Storage account that doesn't disable anonymous blob access (`allowBlobPublicAccess` true or unset). |
 | Azure | `nsg-open-ssh`, `nsg-open-rdp` | CRITICAL | Network security group that lets the internet reach port 22 or 3389, unless a higher-priority Deny rule blocks it. CIS Azure 7.1, 7.2. |
@@ -70,6 +72,8 @@ firewalls…) are coming in v3.1: see the [roadmap](https://github.com/juaanmgg/
 | EC2 | `ec2:DescribeRegions`, `ec2:DescribeSecurityGroups` |
 | S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`, `s3:GetBucketPolicyStatus`, `s3:GetAccountPublicAccessBlock` |
 | CloudTrail | `cloudtrail:DescribeTrails`, `cloudtrail:GetTrailStatus`, `cloudtrail:GetEventSelectors` |
+| Snapshots | `ec2:DescribeSnapshots`, `rds:DescribeDBSnapshots`, `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBClusterSnapshotAttributes` |
+| RDS | `rds:DescribeDBInstances`, `ec2:DescribeSecurityGroups` |
 
 **Azure:** the built-in **`Reader`** role on the subscription. cloudtriage only uses the
 management plane (Azure Resource Manager). Pick the subscription with
