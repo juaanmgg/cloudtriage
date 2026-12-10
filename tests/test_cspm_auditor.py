@@ -85,6 +85,7 @@ def test_clean_account_returns_no_findings_nor_errors(fake_session):
     assert auditor.errors == []
     assert auditor.checks_run == [
         "iam-mfa",
+        "iam-access-keys",
         "open-ports",
         "public-s3",
         "cloudtrail-disabled",
@@ -106,9 +107,13 @@ def test_failing_check_is_recorded_and_audit_continues(fake_session):
     findings = list(auditor.audit())
 
     assert findings == []
-    assert [(e.check, e.resource) for e in auditor.errors] == [("iam-mfa", "*")]
+    # Los dos checks de IAM comparten el credential report: fallan los dos.
+    assert [(e.check, e.resource) for e in auditor.errors] == [
+        ("iam-mfa", "*"),
+        ("iam-access-keys", "*"),
+    ]
     assert "AccessDenied" in auditor.errors[0].message
-    assert auditor.checks_failed == ["iam-mfa"]
+    assert auditor.checks_failed == ["iam-mfa", "iam-access-keys"]
     assert auditor.all_checks_failed is False
 
 

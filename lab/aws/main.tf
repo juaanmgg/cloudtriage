@@ -144,6 +144,13 @@ resource "aws_iam_user" "api_only" {
   force_destroy = true
 }
 
+# A brand-new key: access-key-stale must NOT report it (it only flags keys
+# older than 90 days, which a lab cannot create). root-access-keys depends on
+# the account and is not part of the lab.
+resource "aws_iam_access_key" "api_only" {
+  user = aws_iam_user.api_only.name
+}
+
 # --- What cloudtriage must report ----------------------------------------------
 
 output "expected_findings" {
