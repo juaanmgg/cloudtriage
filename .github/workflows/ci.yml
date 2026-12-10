@@ -83,3 +83,27 @@ jobs:
           /tmp/cspm-venv/bin/cloudtriage --version
           /tmp/cspm-venv/bin/cloudtriage --help
           /tmp/cspm-venv/bin/cspm --version
+
+  lab:
+    name: Laboratorio (terraform validate)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.14.x
+          terraform_wrapper: false
+
+      # Solo formato y validación: sin credenciales ni backend, no crea nada.
+      - name: Format
+        run: terraform fmt -check -recursive lab
+
+      - name: Validate
+        run: |
+          for dir in lab/aws lab/azure; do
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+          done

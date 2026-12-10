@@ -1,0 +1,171 @@
+# cloudtriage lab for AWS: one misconfiguration per check, next to a resource
+# that is configured correctly. Run it ONLY in an empty sandbox account.
+# Nothing here holds data: the open security groups have no instances and the
+# public buckets are empty.
+
+terraform {
+  required_version = ">= 1.9"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = var.region
+  default_tags {
+    tags = {
+      Project = "cloudtriage-lab"
+    }
+  }
+}
+
+variable "region" {
+  description = "Region where the lab resources are created."
+  type        = string
+  default     = "eu-west-1"
+}
+
+data "aws_vpc" "default" {
+  default = true
+}
+
+# --- open-ssh / open-rdp -----------------------------------------------------
+
+resource "aws_security_group" "open_admin" {
+  name        = "cloudtriage-lab-open-admin"
+  description = "cloudtriage lab: SSH and RDP open to the Internet"
+  vpc_id      = data.aws_vpc.default.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "ssh_world" {
+  security_group_id = aws_security_group.open_admin.id
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "rdp_world_ipv6" {
+  security_group_id = aws_security_group.open_admin.id
+  ip_protocol       = "tcp"
+  from_port         = 3389
+  to_port           = 3389
+  cidr_ipv6         = "::/0"
+}
+
+resource "aws_security_group" "private_admin" {
+  name        = "cloudtriage-lab-private-admin"
+  description = "cloudtriage lab: SSH only from a private network (must not be flagged)"
+  vpc_id      = data.aws_vpc.default.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "ssh_private" {
+  security_group_id = aws_security_group.private_admin.id
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+  cidr_ipv4         = "10.0.0.0/8"
+}
+
+# --- s3-public-policy / s3-public-access-block ---------------------------------
+# Needs the account-level Block Public Access to be off; see lab/README.md.
+
+resource "aws_s3_bucket" "public_policy" {
+  bucket_prefix = "cloudtriage-lab-public-"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "public_policy" {
+  bucket                  = aws_s3_bucket.public_policy.id
+  block_public_acls       = true
+  ignore_public_acls      = true
+  block_public_policy     = false
+  restrict_public_buckets = false
+}
+
+resource "aws_s3_bucket_policy" "public_policy" {
+  bucket     = aws_s3_bucket.public_policy.id
+  depends_on = [aws_s3_bucket_public_access_block.public_policy]
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "CloudtriageLabPublicRead"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = "s3:GetObject"
+      Resource  = "${aws_s3_bucket.public_policy.arn}/*"
+    }]
+  })
+}
+
+resource "aws_s3_bucket" "unblocked" {
+  bucket_prefix = "cloudtriage-lab-unblocked-"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "unblocked" {
+  bucket                  = aws_s3_bucket.unblocked.id
+  block_public_acls       = false
+  ignore_public_acls      = false
+  block_public_policy     = false
+  restrict_public_buckets = false
+}
+
+resource "aws_s3_bucket" "blocked" {
+  bucket_prefix = "cloudtriage-lab-blocked-"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "blocked" {
+  bucket                  = aws_s3_bucket.blocked.id
+  block_public_acls       = true
+  ignore_public_acls      = true
+  block_public_policy     = true
+  restrict_public_buckets = true
+}
+
+# --- iam-mfa -------------------------------------------------------------------
+
+resource "aws_iam_user" "console_no_mfa" {
+  name          = "cloudtriage-lab-console-no-mfa"
+  force_destroy = true
+}
+
+resource "aws_iam_user_login_profile" "console_no_mfa" {
+  user                    = aws_iam_user.console_no_mfa.name
+  password_reset_required = true
+}
+
+resource "aws_iam_user" "api_only" {
+  name          = "cloudtriage-lab-api-only"
+  force_destroy = true
+}
+
+# --- What cloudtriage must report ----------------------------------------------
+
+output "expected_findings" {
+  description = "Finding ids that cloudtriage must report for this lab."
+  value = [
+    "aws-open-ssh-${var.region}-${aws_security_group.open_admin.id}",
+    "aws-open-rdp-${var.region}-${aws_security_group.open_admin.id}",
+    "aws-s3-public-policy-${aws_s3_bucket.public_policy.id}",
+    "aws-s3-public-access-block-${aws_s3_bucket.unblocked.id}",
+    "aws-iam-mfa-${aws_iam_user.console_no_mfa.name}",
+  ]
+}
+
+output "lab_resources" {
+  description = "Every lab resource: a finding that names one and is not expected is a false positive."
+  value = [
+    aws_security_group.open_admin.id,
+    aws_security_group.private_admin.id,
+    aws_s3_bucket.public_policy.id,
+    aws_s3_bucket.unblocked.id,
+    aws_s3_bucket.blocked.id,
+    aws_iam_user.console_no_mfa.name,
+    aws_iam_user.api_only.name,
+  ]
+}

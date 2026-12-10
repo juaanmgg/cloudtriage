@@ -15,6 +15,7 @@ pytest --cov=. --cov-fail-under=85        # el CI exige ≥85 % de cobertura
 python main.py --provider all --dry-run   # valida credenciales sin auditar (o `cloudtriage` si está instalado)
 python -m build && twine check dist/*     # construye y valida el paquete, como el job `package` del CI
 python -m scripts.example_report          # regenera los informes de ejemplo de docs/ (datos ficticios)
+python -m scripts.lab_check REPORTE.json lab/aws/outputs.json   # compara una auditoría con el laboratorio (lab/README.md)
 ```
 
 El código vive en el paquete `cloudtriage/` (`cli.py`, `cspm_auditor.py`, `azure_auditor.py`,
@@ -94,6 +95,9 @@ Para añadir uno, usa la skill `.claude/skills/cspm-nuevo-check`.
 - Cada check nuevo necesita: caso positivo, caso negativo, paginación o varias regiones
   si aplica, error parcial (AccessDenied → ScanError, la auditoría continúa) y error de
   autenticación (aborta).
+- Y en el laboratorio (`lab/aws` o `lab/azure`): un recurso mal configurado, otro bien
+  configurado, el id esperado en `expected_findings` y ambos en `lab_resources`.
+  Lo ejecuta Juan en sus cuentas de pruebas; el CI solo hace `terraform validate`.
 
 ## Qué no hacer
 - No añadir dependencias sin fijarlas con versión exacta en `requirements*.txt`.
