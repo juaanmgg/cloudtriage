@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-10
+
 ### ⚠️ Breaking changes
 
 - **Report file names.** Reports are now written as
