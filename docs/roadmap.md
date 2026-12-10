@@ -26,7 +26,7 @@ antes de pasar a la siguiente. Calendario orientativo con 8–10 horas a la sema
 - [ ] Configurar el Trusted Publisher en PyPI y el entorno `pypi` en GitHub (Juan).
 - [x] README en inglés (con `README.es.md`) e inicio rápido de tres comandos.
 - [ ] Informe de ejemplo anonimizado en el README.
-- [ ] Tag y release 2.0.0 en GitHub con el CHANGELOG.
+- [x] Tag y release 2.0.0 en GitHub con el CHANGELOG.
 
 Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.
 
