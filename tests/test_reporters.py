@@ -61,7 +61,7 @@ def sample_report(findings=None, errors=None) -> ScanReport:
 def test_report_file_name_uses_metadata_utc_timestamp(tmp_path):
     report_path = CSVReporter().generate(sample_report(), tmp_path)
 
-    assert report_path.name == "reporte_seguridad_20261113_083000.csv"
+    assert report_path.name == "cloudtriage_report_20261113_083000.csv"
 
 
 def test_csv_reporter_writes_typed_finding_fields(tmp_path):
@@ -156,7 +156,7 @@ def _pdf_texts(report: ScanReport, tmp_path) -> list[str]:
 def test_pdf_reporter_writes_errors_section_last(tmp_path):
     texts = _pdf_texts(sample_report(), tmp_path)
 
-    section = texts.index("Errores durante el escaneo")
+    section = texts.index("Errors during the scan")
     assert section > max(
         index for index, text in enumerate(texts) if "Usuario: ágil" in text
     )
@@ -168,13 +168,13 @@ def test_pdf_reporter_writes_errors_section_last(tmp_path):
 def test_pdf_reporter_omits_errors_section_without_errors(tmp_path):
     texts = _pdf_texts(sample_report(errors=()), tmp_path)
 
-    assert "Errores durante el escaneo" not in texts
+    assert "Errors during the scan" not in texts
 
 
 def test_pdf_reporter_without_findings_says_so(tmp_path):
     texts = _pdf_texts(sample_report(findings=(), errors=()), tmp_path)
 
-    assert "No se encontraron hallazgos." in texts
+    assert "No findings." in texts
 
 
 # ---------------------------------------------------------------------------

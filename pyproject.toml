@@ -23,8 +23,8 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Topic :: Security",
 ]
-# Rangos compatibles para convivir con otros paquetes al instalar con pip.
-# Las versiones exactas que prueba el CI están en requirements.txt.
+# Compatible ranges, so it can live next to other packages in a pip install.
+# The exact versions tested in CI are pinned in requirements.txt.
 dependencies = [
     "azure-core>=1.41.0,<2",
     "azure-identity>=1.27.1,<2",
@@ -33,6 +33,7 @@ dependencies = [
     "boto3>=1.44.17,<2",
     "botocore>=1.44.17,<2",
     "fpdf2>=2.9.0,<3",
+    "jinja2>=3.1.6,<4",
 ]
 
 [project.scripts]
@@ -49,6 +50,7 @@ include = ["cloudtriage*"]
 
 [tool.setuptools.package-data]
 "cloudtriage.catalog" = ["*.json"]
+"cloudtriage.reporters" = ["templates/*.j2"]
 
 [tool.setuptools.dynamic]
 version = { attr = "cloudtriage.core.__version__" }

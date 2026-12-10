@@ -2,9 +2,9 @@
 
 import logging
 
-# Librerías que registran en INFO detalles internos (subsetting de fuentes del
-# PDF, cada petición HTTP de los SDK...). Sin --verbose solo se muestran sus
-# WARNING, para que el resumen final de la CLI no quede enterrado.
+# Libraries that log internal details at INFO (PDF font subsetting, every SDK
+# HTTP request...). Without --verbose only their WARNINGs are shown, so the
+# final CLI summary is not buried.
 NOISY_LOGGERS = ("fontTools", "azure", "botocore", "urllib3")
 
 

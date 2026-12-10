@@ -165,7 +165,7 @@ def test_no_trails_is_high(fake_session):
     assert [(f.id, f.severity, f.service) for f in findings] == [
         (FINDING_ID, Severity.HIGH, "CloudTrail")
     ]
-    assert findings[0].resource == f"Cuenta: {ACCOUNT_ID}"
+    assert findings[0].resource == f"Account: {ACCOUNT_ID}"
 
 
 def test_only_single_region_trails_is_high(fake_session):

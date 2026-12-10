@@ -15,7 +15,9 @@ coverage.xml
 htmlcov/
 
 # Reportes generados: contienen datos reales de las cuentas auditadas
+cloudtriage_report_*
 reporte_seguridad_*
+reports/
 reportes/
 *.csv
 *.pdf

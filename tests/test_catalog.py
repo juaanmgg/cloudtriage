@@ -1,4 +1,4 @@
-"""The catalog has an entry, in every language, for every finding an auditor emits."""
+"""The catalog has an entry for every finding an auditor emits."""
 
 import ast
 import inspect
@@ -8,7 +8,6 @@ import pytest
 from cloudtriage import azure_auditor, cspm_auditor
 from cloudtriage.catalog import (
     CHECK_IDS,
-    LANGUAGES,
     CatalogError,
     _parse_entry,
     check_info,
@@ -59,9 +58,8 @@ def test_every_emitted_check_id_is_registered():
     assert emitted == set(CHECK_IDS)
 
 
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_each_language_covers_exactly_the_registered_checks(language):
-    catalog = load_catalog(language)
+def test_catalog_covers_exactly_the_registered_checks():
+    catalog = load_catalog()
 
     assert set(catalog) == set(CHECK_IDS)
     for info in catalog.values():
@@ -69,19 +67,8 @@ def test_each_language_covers_exactly_the_registered_checks(language):
         assert info.console_steps
 
 
-def test_languages_have_the_same_number_of_steps_and_commands():
-    english, spanish = load_catalog("en"), load_catalog("es")
-
-    for check_id in CHECK_IDS:
-        assert len(english[check_id].console_steps) == len(
-            spanish[check_id].console_steps
-        ), check_id
-        assert len(english[check_id].cli) == len(spanish[check_id].cli), check_id
-        assert english[check_id].cis == spanish[check_id].cis, check_id
-
-
 def test_check_info_returns_the_entry():
-    info = check_info("open-ssh", "es")
+    info = check_info("open-ssh")
 
     assert info.check_id == "open-ssh"
     assert "22" in info.title
@@ -89,18 +76,13 @@ def test_check_info_returns_the_entry():
 
 def test_unknown_check_raises_catalog_error():
     with pytest.raises(CatalogError, match="no-existe"):
-        check_info("no-existe", "en")
-
-
-def test_unsupported_language_raises_catalog_error():
-    with pytest.raises(CatalogError, match="fr"):
-        load_catalog("fr")  # type: ignore[arg-type]
+        check_info("no-existe")
 
 
 VALID_ENTRY = {
     "title": "t",
     "impact": "i",
-    "console_steps": ["paso"],
+    "console_steps": ["step"],
     "cli": [],
     "docs_url": "https://example.com",
     "cis": None,
@@ -120,9 +102,9 @@ VALID_ENTRY = {
 )
 def test_invalid_entries_are_rejected(change, message):
     with pytest.raises(CatalogError, match=message):
-        _parse_entry("en", "x", {**VALID_ENTRY, **change})
+        _parse_entry("x", {**VALID_ENTRY, **change})
 
 
 def test_entry_must_be_an_object():
-    with pytest.raises(CatalogError, match="objeto"):
-        _parse_entry("en", "x", ["no"])
+    with pytest.raises(CatalogError, match="object"):
+        _parse_entry("x", ["no"])

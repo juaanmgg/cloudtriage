@@ -2,8 +2,6 @@
 
 # cloudtriage
 
-**English · [Español](https://github.com/juaanmgg/cloudtriage/blob/main/README.es.md)**
-
 Read-only security triage for **AWS** and **Azure**.
 The few misconfigurations that matter, what to fix first, and no noise.
 
@@ -22,11 +20,12 @@ consultant auditing them) can read the result and act on it in minutes.
   before raising it (for example S3 Block Public Access or Azure `allowBlobPublicAccess`).
 - **Never fails silently.** If a bucket, region or subscription can't be read, the audit
   keeps going and the gap is reported, instead of aborting or hiding it.
+- **A report people can act on.** A single-file HTML report with an overall grade, the
+  top 5 fixes and step-by-step instructions for each one.
 - **Built for pipelines.** CSV, JSON and PDF reports, stable finding ids and exit codes
   for CI.
 
-> **Language note:** the CLI messages and report texts are in Spanish today. English
-> output (`--lang en`) is planned for v2.1; see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
+![Example HTML report: grade, finding counts and the top 5 fixes](https://raw.githubusercontent.com/juaanmgg/cloudtriage/main/docs/example-report.png)
 
 ## Quick start
 
@@ -55,7 +54,7 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | Azure | `container-public` | CRITICAL / HIGH | Container with `Blob` or `Container` public access: CRITICAL when the account explicitly allows it, HIGH when unset. |
 
 More high-impact checks (access keys, public snapshots, open database ports, NSGs, SQL
-firewalls…) are coming in v2.2: see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
+firewalls…) are coming in v3.1: see the [roadmap](https://github.com/juaanmgg/cloudtriage/blob/main/docs/roadmap.md).
 
 ## Permissions
 
@@ -90,7 +89,7 @@ cloudtriage --provider all --output-dir ./reports
 | Option | Values | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--provider` | `aws`, `azure`, `all` | `aws` | Cloud to audit |
-| `--format` | `csv`, `pdf`, `json`, `all` | `all` | Report format |
+| `--format` | `csv`, `pdf`, `json`, `html`, `all` | `all` | Report format |
 | `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` | Lowest severity included in the reports |
 | `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Exit 1 if a finding at this severity or above appears |
 | `--regions` | Comma-separated AWS regions | All enabled | Regions for the EC2 check |
@@ -101,6 +100,13 @@ cloudtriage --provider all --output-dir ./reports
 | `--verbose`, `-v` | Flag | Off | Detailed logging and full tracebacks |
 | `--version` | Flag | — | Print the version and exit |
 
+| Environment variable | Use |
+| :--- | :--- |
+| `AWS_DEFAULT_REGION` | Region for global services and for listing regions (default `us-east-1`). |
+| `AZURE_SUBSCRIPTION_ID` | Azure subscription to audit when `--azure-subscription` is not given. |
+| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_SECRET` | Service principal credentials (optional, through `DefaultAzureCredential`). |
+| `CSPM_PDF_FONT` | Path to a TrueType (`.ttf`) font for the PDF report. |
+
 **Exit codes:** `0` success · `1` the `--fail-on-severity` threshold was reached ·
 `2` configuration or credential error, every check failed, or partial errors with
 `--fail-on-errors`. If both `1` and `2` apply, `1` wins, so a real exposure is never
@@ -108,9 +114,14 @@ hidden behind a permissions error.
 
 ## Reports
 
-Files are named `reporte_seguridad_<YYYYMMDD_HHMMSS>.<ext>` (UTC) and are always written,
+Files are named `cloudtriage_report_<YYYYMMDD_HHMMSS>.<ext>` (UTC) and are always written,
 even with no findings.
 
+- **HTML:** for people. An overall grade (A to F, with an asterisk if something could not be
+  audited), the top 5 fixes with findings grouped by type, and a card per fix with why it
+  matters, the affected resources, console steps, CLI commands and the CIS reference. One
+  file with no scripts or external resources: it opens offline and can be emailed. See the
+  [example](https://github.com/juaanmgg/cloudtriage/blob/main/docs/example-report.html) (download it and open it in a browser).
 - **CSV:** one row per finding (`id`, `provider`, `service`, `resource`, `severity`,
   `description`, `remediation`, `timestamp`, `check_id`).
 - **PDF:** findings coloured by severity, then a section with anything that couldn't be audited.
@@ -137,9 +148,44 @@ report. Outside Docker, if your system has no known Unicode font, install DejaVu
 
 ## In CI
 
-The repository includes a weekly GitHub Actions audit (`.github/workflows/aws-audit.yml`)
-that assumes a read-only role through OIDC, with no static keys, and fails on CRITICAL
-findings. The Spanish README has the [step-by-step role setup](https://github.com/juaanmgg/cloudtriage/blob/main/README.es.md#rol-iam-para-el-workflow-oidc-sin-claves-estáticas).
+The repository includes a weekly GitHub Actions audit (`.github/workflows/aws-audit.yml`,
+Mondays at 06:17 UTC or by hand with *Run workflow*). It assumes a read-only role through
+OIDC, with no static keys, uploads the reports as an artifact even when the audit fails,
+and fails the job on CRITICAL findings or on anything that could not be audited.
+
+To set up the role:
+
+1. Create the GitHub OIDC provider in IAM (once per account): URL
+   `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
+2. Create a role with this trust policy (replace `ACCOUNT_ID`, `OWNER` and `REPO`):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": {
+           "Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+         },
+         "Action": "sts:AssumeRoleWithWebIdentity",
+         "Condition": {
+           "StringEquals": {
+             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+             "token.actions.githubusercontent.com:sub": "repo:OWNER/REPO:ref:refs/heads/main"
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+   The `sub` condition limits the role to the `main` branch of your repository: don't
+   use wildcards such as `repo:OWNER/*`.
+3. Attach the AWS managed policy **`SecurityAudit`**
+   (`arn:aws:iam::aws:policy/SecurityAudit`) to the role.
+4. In the repository, store the role ARN in the **`AWS_ROLE_ARN`** secret. Optionally set
+   the `AWS_REGION` variable (default `us-east-1`).
 
 ## Development
 

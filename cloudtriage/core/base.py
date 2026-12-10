@@ -11,7 +11,7 @@ from .models import CloudProvider, Finding, ScanError
 
 LOGGER = logging.getLogger(__name__)
 
-# Recurso usado en un ScanError cuando falla un check completo.
+# Resource used in a ScanError when a whole check fails.
 WHOLE_CHECK = "*"
 
 
@@ -81,14 +81,14 @@ class BaseAuditor(ABC):
     ) -> Iterator[Finding]:
         """Run one check, turning recoverable failures into a ScanError."""
         self.checks_run.append(check)
-        LOGGER.debug("[%s] Iniciando check %s", self.provider.value, check)
+        LOGGER.debug("[%s] Starting check %s", self.provider.value, check)
         try:
             yield from run()
         except ResourceAccessError as error:
             self.mark_check_failed(check, str(error))
         except CSPMError:
             raise
-        except Exception as error:  # noqa: BLE001 - se filtra en translate_error
+        except Exception as error:  # noqa: BLE001 - filtered by translate_error
             translated = self._translate_or_raise(error)
             self.mark_check_failed(check, str(translated))
 

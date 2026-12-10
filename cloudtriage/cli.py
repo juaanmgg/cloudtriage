@@ -23,10 +23,15 @@ from cloudtriage.core.models import (
     Severity,
 )
 from cloudtriage.cspm_auditor import AWSSecurityAuditor, parse_regions
-from cloudtriage.reporters import CSVReporter, JSONReporter, PDFReporter
+from cloudtriage.reporters import (
+    CSVReporter,
+    HTMLReporter,
+    JSONReporter,
+    PDFReporter,
+)
 from cloudtriage.reporters.base import BaseReporter
 
-# Valores antiguos en español: se siguen aceptando con un aviso de deprecación.
+# Legacy Spanish values: still accepted, with a deprecation warning.
 LEGACY_SEVERITIES = {
     "Crítico": Severity.CRITICAL,
     "Alto": Severity.HIGH,
@@ -47,28 +52,29 @@ REPORTERS: dict[str, BaseReporter] = {
     "csv": CSVReporter(),
     "json": JSONReporter(),
     "pdf": PDFReporter(),
+    "html": HTMLReporter(),
 }
 LOGGER = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Construye el parser de argumentos de la CLI."""
+    """Build the CLI argument parser."""
     parser = argparse.ArgumentParser(
         prog="cloudtriage",
-        description="Auditoría de seguridad CSPM para AWS y Azure.",
+        description="Read-only security audit for AWS and Azure.",
     )
     parser.add_argument(
         "--provider",
         choices=("aws", "azure", "all"),
         default="aws",
-        help="Proveedor que se auditará (por defecto: aws).",
+        help="Cloud provider to audit (default: aws).",
     )
     parser.add_argument(
         "--format",
         dest="report_format",
-        choices=("csv", "pdf", "json", "all"),
+        choices=("csv", "pdf", "json", "html", "all"),
         default="all",
-        help="Formato de los reportes (por defecto: all).",
+        help="Report format (default: all).",
     )
     parser.add_argument(
         "--min-severity",
@@ -76,8 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=Severity.INFO.value,
         metavar=SEVERITY_METAVAR,
         help=(
-            "Severidad mínima incluida en los reportes (por defecto: INFO, es "
-            "decir, todos los hallazgos)."
+            "Minimum severity included in the reports (default: INFO, that "
+            "is, every finding)."
         ),
     )
     parser.add_argument(
@@ -85,8 +91,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="REGION[,REGION...]",
         help=(
-            "Regiones de AWS a auditar en los checks regionales (EC2), separadas "
-            "por comas. Por defecto: todas las regiones habilitadas en la cuenta."
+            "Comma-separated AWS regions for the regional checks (EC2). "
+            "Default: every region enabled in the account."
         ),
     )
     parser.add_argument(
@@ -94,54 +100,54 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="SUBSCRIPTION_ID",
         help=(
-            "Suscripción de Azure a auditar. Por defecto: AZURE_SUBSCRIPTION_ID o, "
-            "si no está definida, todas las suscripciones accesibles."
+            "Azure subscription to audit. Default: AZURE_SUBSCRIPTION_ID or, "
+            "when it is not set, every accessible subscription."
         ),
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
         default=Path("."),
-        help="Directorio de destino de los reportes (por defecto: .).",
+        help="Directory where the reports are written (default: .).",
     )
     parser.add_argument(
         "--fail-on-severity",
         choices=SEVERITY_NAMES + tuple(LEGACY_SEVERITIES),
         default=None,
         metavar=SEVERITY_METAVAR,
-        help="Devuelve código 1 si aparece esta severidad o una superior.",
+        help="Exit with code 1 if a finding of this severity or higher appears.",
     )
     parser.add_argument(
         "--fail-on-errors",
         action="store_true",
         help=(
-            "Devuelve código 2 si algún recurso, región o check no se pudo "
-            "auditar (errores parciales), aunque no haya hallazgos."
+            "Exit with code 2 if any resource, region or check could not be "
+            "audited (partial errors), even without findings."
         ),
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Valida credenciales sin auditar recursos ni generar reportes.",
+        help="Validate credentials without auditing or writing reports.",
     )
     parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
-        help="Habilita logging detallado.",
+        help="Enable detailed logging.",
     )
     parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
-        help="Muestra la versión y sale.",
+        help="Show the version and exit.",
     )
     return parser
 
 
 @dataclass
 class AuditOutcome:
-    """Resultado agregado de todas las auditorías ejecutadas."""
+    """Aggregated result of every audit that ran."""
 
     findings: list[Finding] = field(default_factory=list)
     errors: list[ScanError] = field(default_factory=list)
@@ -153,21 +159,21 @@ class AuditOutcome:
 
     @property
     def all_checks_failed(self) -> bool:
-        """True si se ejecutó al menos un check y fallaron todos."""
+        """True when at least one check ran and every check failed."""
         return self.checks_run > 0 and self.checks_failed >= self.checks_run
 
 
 def azure_subscriptions(flag_value: str | None) -> list[str] | None:
-    """Suscripción de --azure-subscription, o de AZURE_SUBSCRIPTION_ID.
+    """Subscription from --azure-subscription or AZURE_SUBSCRIPTION_ID.
 
-    ``None`` indica que se auditan todas las suscripciones accesibles.
+    ``None`` means every accessible subscription is audited.
     """
     value = flag_value or os.getenv("AZURE_SUBSCRIPTION_ID")
     return [value] if value else None
 
 
 def build_azure_auditor(subscription: str | None) -> AzureSecurityAuditor:
-    """Instancia el auditor de Azure con la suscripción configurada."""
+    """Build the Azure auditor for the configured subscription."""
     return AzureSecurityAuditor(subscription_ids=azure_subscriptions(subscription))
 
 
@@ -176,7 +182,7 @@ def build_auditors(
     regions: Sequence[str] | None = None,
     azure_subscription: str | None = None,
 ) -> list[BaseAuditor]:
-    """Instancia los auditores del proveedor seleccionado."""
+    """Build the auditors for the selected provider."""
     auditors: list[BaseAuditor] = []
     if provider in ("aws", "all"):
         auditors.append(AWSSecurityAuditor(regions=regions))
@@ -190,7 +196,7 @@ def run_audits(
     regions: Sequence[str] | None = None,
     azure_subscription: str | None = None,
 ) -> AuditOutcome:
-    """Ejecuta las auditorías seleccionadas y agrega hallazgos y errores."""
+    """Run the selected audits and aggregate findings and errors."""
     outcome = AuditOutcome()
     for auditor in build_auditors(provider, regions, azure_subscription):
         outcome.findings.extend(auditor.audit())
@@ -215,12 +221,12 @@ def validate_credentials(provider: str, azure_subscription: str | None = None) -
 
 
 def parse_severity(value: str, flag: str) -> Severity:
-    """Convierte el valor de un flag de severidad, aceptando los antiguos."""
+    """Parse a severity flag value, accepting the legacy ones."""
     if value in LEGACY_SEVERITIES:
         severity = LEGACY_SEVERITIES[value]
         LOGGER.warning(
-            "%s %s está obsoleto; usa %s %s. Los valores en español se "
-            "eliminarán en una versión futura.",
+            "%s %s is deprecated; use %s %s. Spanish values will be "
+            "removed in a future version.",
             flag,
             value,
             flag,
@@ -233,7 +239,7 @@ def parse_severity(value: str, flag: str) -> Severity:
 def filter_findings(
     findings: Sequence[Finding], minimum_severity: Severity
 ) -> list[Finding]:
-    """Filtra hallazgos sin convertirlos a diccionarios intermedios."""
+    """Keep the findings at or above ``minimum_severity``."""
     minimum_level = SEVERITY_RANK[minimum_severity]
     return [
         finding
@@ -248,7 +254,9 @@ def generate_reports(
     output_dir: Path,
 ) -> list[Path]:
     """Dispatch the scan report to the selected report generators."""
-    formats = ("csv", "pdf", "json") if report_format == "all" else (report_format,)
+    formats = (
+        ("csv", "pdf", "json", "html") if report_format == "all" else (report_format,)
+    )
     return [
         REPORTERS[format_name].generate(report, output_dir) for format_name in formats
     ]
@@ -257,17 +265,17 @@ def generate_reports(
 def format_summary(
     findings: Sequence[Finding], errors: Sequence[ScanError], hidden: int = 0
 ) -> str:
-    """Resumen final: hallazgos por severidad y número de errores."""
+    """Final summary: findings per severity and number of errors."""
     counts = Counter(finding.severity for finding in findings)
     by_severity = ", ".join(
         f"{severity.value}: {counts.get(severity, 0)}" for severity in Severity
     )
     summary = (
-        f"Resumen: {len(findings)} hallazgos ({by_severity}); "
-        f"{len(errors)} errores."
+        f"Summary: {len(findings)} findings ({by_severity}); "
+        f"{len(errors)} errors."
     )
     if hidden:
-        summary += f" {hidden} hallazgos excluidos por --min-severity."
+        summary += f" {hidden} findings excluded by --min-severity."
     return summary
 
 
@@ -279,12 +287,12 @@ def _severity_at_least(findings: Sequence[Finding], threshold: Severity) -> bool
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Punto de entrada de la CLI.
+    """CLI entry point.
 
-    Códigos de salida: 0 (correcto), 1 (umbral de ``--fail-on-severity``
-    alcanzado) y 2 (error de configuración, credenciales u operativo).
-    Los errores esperados se muestran como un mensaje de una línea; la traza
-    completa solo aparece con ``--verbose``.
+    Exit codes: 0 (success), 1 (``--fail-on-severity`` threshold reached)
+    and 2 (configuration, credential or operational error). Expected errors
+    are shown as a one-line message; the full traceback only appears with
+    ``--verbose``.
     """
     args = build_parser().parse_args(argv)
     setup_logging(args.verbose)
@@ -295,16 +303,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     except OSError as error:
         LOGGER.error(
-            "Error de E/S escribiendo los reportes: %s", error, exc_info=args.verbose
+            "I/O error while writing the reports: %s", error, exc_info=args.verbose
         )
         return 2
 
 
 def _run(args: argparse.Namespace) -> int:
-    """Ejecuta la auditoría y genera los reportes; puede lanzar CSPMError."""
+    """Run the audit and write the reports; may raise CSPMError."""
     if args.dry_run:
         validate_credentials(args.provider, args.azure_subscription)
-        print("Credenciales válidas")
+        print("Credentials are valid")
         return 0
     min_severity = parse_severity(args.min_severity, "--min-severity")
     fail_on = (
@@ -314,7 +322,7 @@ def _run(args: argparse.Namespace) -> int:
     )
     regions = parse_regions(args.regions)
     if regions and args.provider == "azure":
-        LOGGER.warning("--regions solo aplica a AWS; se ignora con --provider azure.")
+        LOGGER.warning("--regions only applies to AWS; ignored with --provider azure.")
     outcome = run_audits(args.provider, regions, args.azure_subscription)
 
     should_fail = fail_on is not None and _severity_at_least(
@@ -322,7 +330,7 @@ def _run(args: argparse.Namespace) -> int:
     )
     findings = filter_findings(outcome.findings, min_severity)
     if not findings:
-        print("No se encontraron hallazgos para los filtros seleccionados.")
+        print("No findings for the selected filters.")
 
     report = ScanReport(
         metadata=ScanMetadata(
@@ -337,7 +345,7 @@ def _run(args: argparse.Namespace) -> int:
     )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for report_path in generate_reports(report, args.report_format, args.output_dir):
-        print(f"Reporte generado: {report_path}")
+        print(f"Report written: {report_path}")
 
     print(
         format_summary(
@@ -346,17 +354,17 @@ def _run(args: argparse.Namespace) -> int:
     )
     if outcome.all_checks_failed:
         LOGGER.error(
-            "Todos los checks fallaron; la auditoría no es concluyente "
-            "(revisa la sección de errores de los reportes)."
+            "Every check failed; the audit is inconclusive "
+            "(see the errors section of the reports)."
         )
         return 2
-    # Precedencia: una exposición real (1) pesa más que una auditoría
-    # incompleta (2 con --fail-on-errors); ambas hacen fallar el job.
+    # Precedence: a real exposure (1) outweighs an incomplete audit
+    # (2 with --fail-on-errors); both fail the job.
     if should_fail:
         return 1
     if args.fail_on_errors and outcome.errors:
         LOGGER.error(
-            "La auditoría no es completa: %d errores parciales (--fail-on-errors).",
+            "The audit is incomplete: %d partial errors (--fail-on-errors).",
             len(outcome.errors),
         )
         return 2

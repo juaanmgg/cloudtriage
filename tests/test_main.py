@@ -183,7 +183,7 @@ def test_unwritable_output_dir_exits_two(tmp_path, caplog):
     with patch("cloudtriage.cli.run_audits", return_value=outcome([make_finding()])):
         assert main.main(["--output-dir", str(blocker / "reportes")]) == 2
 
-    assert "Error de E/S" in caplog.text
+    assert "I/O error" in caplog.text
     assert "Traceback" not in caplog.text
 
 
@@ -194,6 +194,7 @@ def test_no_findings_exits_zero(tmp_path):
     # Los reportes se generan aunque no haya hallazgos (evidencia del escaneo).
     assert sorted(path.suffix for path in tmp_path.iterdir()) == [
         ".csv",
+        ".html",
         ".json",
         ".pdf",
     ]
@@ -234,7 +235,7 @@ def test_invalid_azure_subscription_exits_two(monkeypatch, caplog):
     with patch("cloudtriage.azure_auditor.DefaultAzureCredential"):
         assert main.main(["--provider", "azure", "--azure-subscription", "x"]) == 2
 
-    assert "Id de suscripción de Azure inválido" in caplog.text
+    assert "Invalid Azure subscription id" in caplog.text
     assert "Traceback" not in caplog.text
 
 
@@ -277,7 +278,7 @@ def test_partial_errors_reach_reports_and_summary(tmp_path, capsys):
     assert payload["errors"] == [PARTIAL.to_dict()]
     assert payload["metadata"]["providers"] == ["AWS"]
     assert payload["metadata"]["tool_version"] == core.__version__
-    assert "1 errores" in capsys.readouterr().out
+    assert "1 errors" in capsys.readouterr().out
 
 
 def test_partial_errors_do_not_change_exit_code(tmp_path):
@@ -301,7 +302,7 @@ def test_fail_on_errors_exits_two_with_partial_errors(tmp_path, caplog):
         args = ["--format", "json", "--fail-on-errors"]
         assert main.main([*args, "--output-dir", str(tmp_path)]) == 2
 
-    assert "1 errores parciales" in caplog.text
+    assert "1 partial errors" in caplog.text
     # Los reportes se generan igualmente.
     assert list(tmp_path.glob("*.json"))
 
@@ -333,7 +334,7 @@ def test_all_checks_failed_exits_two_and_still_writes_reports(tmp_path, caplog):
         assert main.main(["--format", "json", "--output-dir", str(tmp_path)]) == 2
 
     assert list(tmp_path.glob("*.json"))
-    assert "Todos los checks fallaron" in caplog.text
+    assert "Every check failed" in caplog.text
 
 
 def test_format_summary_counts_by_severity():
@@ -344,8 +345,8 @@ def test_format_summary_counts_by_severity():
     )
 
     assert summary == (
-        "Resumen: 2 hallazgos (CRITICAL: 2, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0); "
-        "1 errores. 3 hallazgos excluidos por --min-severity."
+        "Summary: 2 findings (CRITICAL: 2, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0); "
+        "1 errors. 3 findings excluded by --min-severity."
     )
 
 
@@ -434,8 +435,8 @@ def test_min_severity_accepts_english_values(severity, caplog):
 )
 def test_legacy_spanish_values_are_mapped_with_warning(legacy, expected, caplog):
     assert main.parse_severity(legacy, "--min-severity") is expected
-    assert f"--min-severity {legacy} está obsoleto" in caplog.text
-    assert f"usa --min-severity {expected.value}" in caplog.text
+    assert f"--min-severity {legacy} is deprecated" in caplog.text
+    assert f"use --min-severity {expected.value}" in caplog.text
 
 
 @pytest.mark.parametrize("minimum, kept", [
@@ -470,7 +471,7 @@ def test_legacy_min_severity_end_to_end(tmp_path, caplog):
 
     report = generate_reports.call_args.args[0]
     assert [f.severity for f in report.findings] == [Severity.CRITICAL]
-    assert "obsoleto" in caplog.text
+    assert "deprecated" in caplog.text
 
 
 def test_legacy_fail_on_severity_is_accepted(tmp_path):

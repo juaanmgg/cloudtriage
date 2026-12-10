@@ -1,0 +1,178 @@
+{#- cloudtriage HTML report. Autoescape is on: never use |safe with account data. -#}
+{%- macro fix_title(fix) -%}
+{%- set info = infos[fix.check_id] -%}
+{{ info.title if info else t.other_findings ~ ": " ~ fix.findings[0].description }}
+{%- endmacro -%}
+{%- macro count_label(n) -%}
+{{ n }} {{ t.resource if n == 1 else t.resources }}
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="cloudtriage {{ metadata.tool_version }}">
+<title>{{ t.title }} · {{ metadata.generated_at.strftime("%Y-%m-%d %H:%M") }} UTC</title>
+<style>
+  :root {
+    --ink: #1f2328; --quiet: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+    --critical: #c62828; --high: #b45309; --medium: #1d4ed8; --low: #4b5563; --info: #4b5563;
+    --good: #1a7f37;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 0; }
+  h4 { font-size: 14px; margin: 16px 0 6px; color: var(--quiet); text-transform: uppercase; letter-spacing: .03em; }
+  a { color: var(--medium); }
+  .meta { color: var(--quiet); font-size: 13px; margin: 0; }
+  header { display: flex; gap: 24px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+  .grade { display: flex; gap: 16px; align-items: center; border: 2px solid var(--grade); background: color-mix(in srgb, var(--grade) 9%, white); border-radius: 10px; padding: 12px 18px; min-width: 260px; }
+  .grade b { font-size: 44px; line-height: 1; color: var(--grade); }
+  .grade-A, .grade-B { --grade: var(--good); }
+  .grade-C, .grade-D { --grade: var(--high); }
+  .grade-F { --grade: var(--critical); }
+  .notice { margin: 16px 0 0; padding: 10px 14px; border-left: 4px solid var(--high); background: var(--soft); font-size: 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 24px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+  .tile b { display: block; font-size: 24px; }
+  .tile > span:not(.sev) { color: var(--quiet); font-size: 13px; }
+  .sev { display: inline-block; min-width: 76px; text-align: center; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 10px; border: 1px solid currentColor; }
+  .sev-CRITICAL { color: var(--critical); } .sev-HIGH { color: var(--high); } .sev-MEDIUM { color: var(--medium); }
+  .sev-LOW, .sev-INFO { color: var(--low); }
+  ol.top { list-style: none; padding: 0; margin: 0; counter-reset: top; }
+  ol.top li { counter-increment: top; display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+  ol.top li::before { content: counter(top); font-weight: 700; width: 1.2em; }
+  ol.top .what { flex: 1; }
+  ol.top .count { color: var(--quiet); font-size: 13px; }
+  .fix { border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+  .fix header { align-items: center; justify-content: flex-start; gap: 12px; }
+  .fix ul.resources { margin: 0; padding-left: 20px; }
+  .fix ul.resources li { margin-bottom: 4px; }
+  .fix .detail { color: var(--quiet); font-size: 13px; display: block; }
+  pre { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); }
+  td code { font-size: 12px; word-break: break-all; }
+  .good { color: var(--good); font-weight: 600; }
+  footer { margin-top: 48px; color: var(--quiet); font-size: 12px; }
+  @media print { main { padding: 0; } .fix, ol.top li { break-inside: avoid; } a { color: inherit; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>{{ t.title }}</h1>
+    <p class="meta">{{ t.generated }}: {{ metadata.generated_at.strftime("%Y-%m-%d %H:%M") }} UTC · {{ t.version }} {{ metadata.tool_version }}</p>
+    {% if metadata.providers %}
+    <p class="meta">{{ t.providers }}: {{ metadata.providers | map(attribute="value") | join(", ") }}</p>
+    {% endif %}
+    {% if "AWS" in metadata.providers | map(attribute="value") | list %}
+    <p class="meta">{{ t.regions }}: {{ metadata.regions | join(", ") if metadata.regions else t.all_regions }}</p>
+    {% endif %}
+    {% if "AZURE" in metadata.providers | map(attribute="value") | list %}
+    <p class="meta">{{ t.subscriptions }}: {{ metadata.azure_subscriptions | join(", ") if metadata.azure_subscriptions else t.all_subscriptions }}</p>
+    {% endif %}
+  </div>
+  <div class="grade grade-{{ grade }}" role="status" aria-label="{{ t.grade }} {{ grade }}{{ '*' if incomplete }}">
+    <b>{{ grade }}{{ "*" if incomplete }}</b>
+    <div><strong>{{ t.grade }}</strong><br>{{ t["grade_" ~ grade] }}</div>
+  </div>
+</header>
+{% if incomplete %}
+<p class="notice">{{ t.incomplete }}</p>
+{% endif %}
+
+<div class="tiles">
+  {% for severity in severities if counts[severity] %}
+  <div class="tile"><b>{{ counts[severity] }}</b><span class="sev sev-{{ severity.value }}">{{ severity.value }}</span></div>
+  {% endfor %}
+  {% if errors %}
+  <div class="tile"><b>{{ errors | length }}</b><span>{{ t.not_audited }}</span></div>
+  {% endif %}
+</div>
+
+<h2>{{ t.fix_first }}</h2>
+{% if top_fixes %}
+<ol class="top">
+  {% for fix in top_fixes %}
+  <li>
+    <span class="sev sev-{{ fix.severity.value }}">{{ fix.severity.value }}</span>
+    <span class="what">{{ fix_title(fix) }} <span class="count">· {{ count_label(fix.findings | length) }}</span></span>
+    <a href="#fix-{{ loop.index }}">{{ t.see_steps }} ›</a>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p class="good">{{ t.no_findings }}</p>
+{% endif %}
+
+{% if fixes %}
+<h2>{{ t.all_fixes }}</h2>
+{% for fix in fixes %}
+{% set info = infos[fix.check_id] %}
+<section class="fix" id="fix-{{ loop.index }}">
+  <header>
+    <span class="sev sev-{{ fix.severity.value }}">{{ fix.severity.value }}</span>
+    <h3>{{ fix_title(fix) }}</h3>
+  </header>
+  {% if info %}
+  <h4>{{ t.why }}</h4>
+  <p>{{ info.impact }}</p>
+  {% endif %}
+  <h4>{{ t.affected }} ({{ fix.findings | length }})</h4>
+  <ul class="resources">
+    {% for finding in fix.findings %}
+    <li><strong>{{ finding.resource }}</strong>{% if finding.severity != fix.severity %} <span class="sev sev-{{ finding.severity.value }}">{{ finding.severity.value }}</span>{% endif %}<span class="detail">{{ finding.description }}</span>{% if not info and finding.remediation %}<span class="detail">{{ finding.remediation }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if info %}
+  <h4>{{ t.console }}</h4>
+  <ol>
+    {% for step in info.console_steps %}
+    <li>{{ step }}</li>
+    {% endfor %}
+  </ol>
+  {% if info.cli %}
+  <h4>{{ t.cli }}</h4>
+  {% for command in info.cli %}
+  <pre><code>{{ command }}</code></pre>
+  {% endfor %}
+  {% endif %}
+  <p class="meta">{% if info.cis %}{{ t.reference }}: {{ info.cis }} · {% endif %}<a href="{{ info.docs_url }}">{{ t.docs }}</a></p>
+  {% endif %}
+</section>
+{% endfor %}
+
+<h2>{{ t.all_findings }}</h2>
+<table>
+  <thead><tr><th>{{ t.col_severity }}</th><th>{{ t.col_resource }}</th><th>{{ t.col_detail }}</th><th>{{ t.col_id }}</th></tr></thead>
+  <tbody>
+    {% for finding in findings %}
+    <tr><td><span class="sev sev-{{ finding.severity.value }}">{{ finding.severity.value }}</span></td><td>{{ finding.resource }}</td><td>{{ finding.description }}</td><td><code>{{ finding.id }}</code></td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if errors %}
+<h2>{{ t.errors }}</h2>
+<p>{{ t.errors_intro }}</p>
+<table>
+  <thead><tr><th>{{ t.col_check }}</th><th>{{ t.col_resource }}</th><th>{{ t.col_message }}</th></tr></thead>
+  <tbody>
+    {% for error in errors %}
+    <tr><td>{{ error.provider.value }} · {{ error.check }}</td><td>{{ error.resource }}</td><td>{{ error.message }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<footer>{{ t.footer }} {{ metadata.tool_version }}.</footer>
+</main>
+</body>
+</html>

@@ -37,8 +37,8 @@ AWS_CLIENT_CONFIG = Config(
     read_timeout=10,
     retries={"max_attempts": 3, "mode": "adaptive"},
 )
-# Códigos de error que indican credenciales inválidas o caducadas en cualquier
-# servicio: abortan la auditoría en lugar de registrarse como error parcial.
+# Error codes that mean invalid or expired credentials in any service: they
+# abort the audit instead of being recorded as a partial error.
 AWS_AUTH_ERROR_CODES = frozenset(
     {
         "ExpiredToken",
@@ -53,7 +53,7 @@ AWS_AUTH_ERROR_CODES = frozenset(
 
 DEFAULT_REGION = "us-east-1"
 MAX_WORKERS = 10
-# Formato de un código de región de AWS: eu-west-1, us-gov-west-1, ap-southeast-4...
+# Shape of an AWS region code: eu-west-1, us-gov-west-1, ap-southeast-4...
 REGION_PATTERN = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d+$")
 
 
@@ -72,7 +72,7 @@ SENSITIVE_PORTS = (
 )
 WORLD_IPV4 = "0.0.0.0/0"
 WORLD_IPV6 = "::/0"
-# Protocolos sin puertos: su FromPort/ToPort son tipo/código ICMP.
+# Portless protocols: their FromPort/ToPort are an ICMP type/code.
 PORTLESS_PROTOCOLS = frozenset({"icmp", "icmpv6", "1", "58"})
 
 
@@ -90,8 +90,8 @@ PUBLIC_ACCESS_BLOCK_OPTIONS = (
 )
 CHECK_CLOUDTRAIL = "cloudtrail-disabled"
 READ_WRITE_ALL = frozenset({"ReadOnly", "WriteOnly"})
-# Marca de una trail parada (distinta del conjunto vacío de una trail activa
-# que no registra eventos de gestión).
+# Marker for a stopped trail (unlike the empty set of an active trail that
+# logs no management events).
 NOT_LOGGING: frozenset[str] = frozenset({"<not-logging>"})
 
 
@@ -124,7 +124,7 @@ def bucket_region_from_location(location_constraint: str | None) -> str:
 def account_from_arn(arn: str) -> str:
     """Return the account id of an ARN (``arn:aws:iam::123456789012:root``)."""
     parts = arn.split(":")
-    return parts[4] if len(parts) > 4 and parts[4] else "desconocida"
+    return parts[4] if len(parts) > 4 and parts[4] else "unknown"
 
 
 def error_code(error: ClientError) -> str:
@@ -142,12 +142,12 @@ def parse_regions(value: str | None) -> list[str] | None:
     regions = list(dict.fromkeys(part.strip() for part in value.split(",")))
     regions = [region for region in regions if region]
     if not regions:
-        raise ConfigurationError("--regions no puede estar vacío.")
+        raise ConfigurationError("--regions cannot be empty.")
     invalid = [region for region in regions if not REGION_PATTERN.match(region)]
     if invalid:
         raise ConfigurationError(
-            f"Regiones de AWS con formato inválido: {', '.join(invalid)}. "
-            "Ejemplo válido: --regions eu-west-1,us-east-1"
+            f"Malformed AWS regions: {', '.join(invalid)}. "
+            "Valid example: --regions eu-west-1,us-east-1"
         )
     return regions
 
@@ -231,7 +231,7 @@ class AWSSecurityAuditor(BaseAuditor):
         self._session = session if session is not None else boto3
         self._clients: dict[tuple[str, str], Any] = {}
         self._clients_lock = threading.Lock()
-        # Inyectables para que los tests no esperen de verdad.
+        # Injectable so that tests never really wait.
         self.sleep = time.sleep
         self.monotonic = time.monotonic
         self.iam_client = self._client("iam")
@@ -251,10 +251,10 @@ class AWSSecurityAuditor(BaseAuditor):
                         config=AWS_CLIENT_CONFIG,
                     )
                 except BotoCoreError as error:
-                    # p. ej. ProfileNotFound: AWS_PROFILE apunta a un perfil
-                    # inexistente. Es configuración, no un fallo de un recurso.
+                    # e.g. ProfileNotFound: AWS_PROFILE names a missing
+                    # profile. That is configuration, not a resource failure.
                     raise ConfigurationError(
-                        f"Configuración de AWS inválida: {error}"
+                        f"Invalid AWS configuration: {error}"
                     ) from error
             return self._clients[key]
 
@@ -272,12 +272,12 @@ class AWSSecurityAuditor(BaseAuditor):
     def translate_error(self, error: Exception) -> CSPMError | None:
         """Map botocore exceptions to domain exceptions."""
         if isinstance(error, (NoCredentialsError, PartialCredentialsError)):
-            return AuthenticationError("No se encontraron credenciales de AWS.")
+            return AuthenticationError("No AWS credentials were found.")
         if isinstance(error, ClientError):
             code = error_code(error)
             if code in AWS_AUTH_ERROR_CODES:
                 return AuthenticationError(
-                    f"Credenciales de AWS inválidas o caducadas: {error}"
+                    f"Invalid or expired AWS credentials: {error}"
                 )
             return ResourceAccessError(str(error))
         if isinstance(error, BotoCoreError):
@@ -289,16 +289,14 @@ class AWSSecurityAuditor(BaseAuditor):
         try:
             self._client("sts").get_caller_identity()
         except NoCredentialsError as error:
-            raise AuthenticationError(
-                "No se encontraron credenciales de AWS."
-            ) from error
+            raise AuthenticationError("No AWS credentials were found.") from error
         except ClientError as error:
             raise AuthenticationError(
-                f"No se pudieron validar las credenciales de AWS: {error}"
+                f"Could not validate the AWS credentials: {error}"
             ) from error
         except BotoCoreError as error:
             raise ResourceAccessError(
-                f"No se pudo contactar con AWS para validar las credenciales: {error}"
+                f"Could not reach AWS to validate the credentials: {error}"
             ) from error
 
     def check_iam_mfa(self) -> Iterator[Finding]:
@@ -307,7 +305,7 @@ class AWSSecurityAuditor(BaseAuditor):
         Uses the IAM credential report: a user that only has access keys
         (``password_enabled == false``) is not reported.
         """
-        LOGGER.info("Auditando MFA de IAM (credential report)...")
+        LOGGER.info("Auditing IAM MFA (credential report)...")
         for row in self.credential_report():
             user = row.get("user", "")
             mfa_active = row.get("mfa_active", "").lower() == "true"
@@ -320,11 +318,11 @@ class AWSSecurityAuditor(BaseAuditor):
                     account_id,
                     Severity.CRITICAL,
                     "IAM",
-                    f"Cuenta raíz: {account_id}",
-                    "La cuenta raíz no tiene Autenticación Multifactor (MFA) "
-                    "habilitada.",
-                    "Activa MFA (preferiblemente hardware o passkey) en el usuario "
-                    "raíz y evita usarlo en el día a día.",
+                    f"Root account: {account_id}",
+                    "The root account does not have multi-factor authentication "
+                    "(MFA) enabled.",
+                    "Enable MFA (preferably a hardware key or passkey) on the root "
+                    "user and avoid using it day to day.",
                 )
             elif row.get("password_enabled", "").lower() == "true":
                 yield self._finding(
@@ -332,9 +330,10 @@ class AWSSecurityAuditor(BaseAuditor):
                     user,
                     Severity.HIGH,
                     "IAM",
-                    f"Usuario IAM: {user}",
-                    "El usuario no tiene Autenticación Multifactor (MFA) habilitada.",
-                    "Habilita MFA para el usuario IAM.",
+                    f"IAM user: {user}",
+                    "The user does not have multi-factor authentication (MFA) "
+                    "enabled.",
+                    "Enable MFA for the IAM user.",
                 )
 
     def credential_report(self) -> list[dict[str, str]]:
@@ -346,10 +345,10 @@ class AWSSecurityAuditor(BaseAuditor):
                 break
             if self.monotonic() >= deadline:
                 raise ResourceAccessError(
-                    "El credential report de IAM no se completó en "
-                    f"{CREDENTIAL_REPORT_TIMEOUT_SECONDS:.0f} s (estado: {state})."
+                    "The IAM credential report did not complete within "
+                    f"{CREDENTIAL_REPORT_TIMEOUT_SECONDS:.0f} s (state: {state})."
                 )
-            LOGGER.debug("Credential report en estado %s; esperando...", state)
+            LOGGER.debug("Credential report in state %s; waiting...", state)
             self.sleep(CREDENTIAL_REPORT_POLL_SECONDS)
         content = self.iam_client.get_credential_report()["Content"]
         text = content.decode("utf-8") if isinstance(content, bytes) else str(content)
@@ -371,7 +370,7 @@ class AWSSecurityAuditor(BaseAuditor):
                 error,
             )
             LOGGER.warning(
-                "No se pudieron listar las regiones; se auditan: %s",
+                "Could not list the regions; auditing: %s",
                 ", ".join(fallback),
             )
             return fallback
@@ -383,8 +382,8 @@ class AWSSecurityAuditor(BaseAuditor):
         ]
         if not_enabled:
             raise ConfigurationError(
-                "Regiones inexistentes o no habilitadas en la cuenta: "
-                f"{', '.join(not_enabled)}. Habilitadas: {', '.join(enabled)}."
+                "Regions that do not exist or are not enabled in the account: "
+                f"{', '.join(not_enabled)}. Enabled: {', '.join(enabled)}."
             )
         return list(self.requested_regions)
 
@@ -399,11 +398,11 @@ class AWSSecurityAuditor(BaseAuditor):
             self.regions = self.resolve_regions()
         regions = self.regions
         LOGGER.info(
-            "Auditando Security Groups (puertos %s) en %d regiones...",
+            "Auditing security groups (ports %s) in %d regions...",
             ", ".join(str(spec.port) for spec in SENSITIVE_PORTS),
             len(regions),
         )
-        # Los clientes se crean en este hilo; usarlos desde varios es seguro.
+        # Clients are created in this thread; using them from several is safe.
         clients = {region: self._client("ec2", region) for region in regions}
         failed_regions = 0
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -418,7 +417,7 @@ class AWSSecurityAuditor(BaseAuditor):
                     failed_regions += 1
                     self.handle_resource_error("open-ports", region, error)
         if regions and failed_regions == len(regions):
-            raise ResourceAccessError("No se pudo auditar ninguna región de EC2.")
+            raise ResourceAccessError("No EC2 region could be audited.")
 
     def check_open_ssh(self) -> Iterator[Finding]:
         """Backward-compatible alias of :meth:`check_open_ports`."""
@@ -439,7 +438,7 @@ class AWSSecurityAuditor(BaseAuditor):
         group_id = security_group["GroupId"]
         group_name = security_group.get("GroupName", group_id)
         for spec in SENSITIVE_PORTS:
-            # Un único hallazgo por grupo y puerto aunque varias reglas lo abran.
+            # A single finding per group and port, even if several rules open it.
             if any(rule_exposes_port(rule, spec.port) for rule in rules):
                 yield self._finding(
                     spec.check_id,
@@ -447,10 +446,10 @@ class AWSSecurityAuditor(BaseAuditor):
                     Severity.CRITICAL,
                     "EC2",
                     f"Security Group: {group_name} ({group_id}) [{region}]",
-                    f"El puerto {spec.port} ({spec.label}) está expuesto a "
-                    "todo Internet.",
-                    f"Restringe el puerto {spec.port} a redes de administración "
-                    "conocidas o usa un bastión / Session Manager.",
+                    f"Port {spec.port} ({spec.label}) is open to the whole "
+                    "Internet.",
+                    f"Restrict port {spec.port} to known administration "
+                    "networks or use a bastion / Session Manager.",
                 )
 
     def check_public_s3_buckets(self) -> Iterator[Finding]:
@@ -468,12 +467,12 @@ class AWSSecurityAuditor(BaseAuditor):
 
         If every bucket fails, the check fails (``ResourceAccessError``).
         """
-        LOGGER.info("Auditando Buckets S3 (Acceso Público)...")
+        LOGGER.info("Auditing S3 buckets (public access)...")
         account_block = self._account_public_access_block()
         if account_block is not None and is_fully_blocked(account_block):
             LOGGER.info(
-                "La cuenta tiene activado el Public Access Block completo: "
-                "ningún bucket puede ser público por ACL o política."
+                "The account has the full Public Access Block enabled: "
+                "no bucket can be public through an ACL or a policy."
             )
             return
         paginator = self.s3_client.get_paginator("list_buckets")
@@ -493,7 +492,7 @@ class AWSSecurityAuditor(BaseAuditor):
                 elif finding is not None:
                     yield finding
         if buckets and failed == len(buckets):
-            raise ResourceAccessError("No se pudo auditar ningún bucket de S3.")
+            raise ResourceAccessError("No S3 bucket could be audited.")
 
     def check_cloudtrail(self) -> Iterator[Finding]:
         """Yield a finding when no multi-region trail records management events.
@@ -514,7 +513,7 @@ class AWSSecurityAuditor(BaseAuditor):
         unknown and none is confirmed incomplete, no finding is emitted. If
         every trail is unknown the check fails.
         """
-        LOGGER.info("Auditando CloudTrail (trails multirregión)...")
+        LOGGER.info("Auditing CloudTrail (multi-region trails)...")
         account_id = str(self._client("sts").get_caller_identity()["Account"])
         trails = self._client("cloudtrail").describe_trails(
             includeShadowTrails=True
@@ -532,7 +531,7 @@ class AWSSecurityAuditor(BaseAuditor):
                 logging_incomplete.append(str(trail.get("Name", trail["TrailARN"])))
         if multi_region and unknown == len(multi_region):
             raise ResourceAccessError(
-                "No se pudo leer el estado de ninguna trail multirregión de CloudTrail."
+                "Could not read the status of any multi-region CloudTrail trail."
             )
         if logging_incomplete:
             yield self._finding(
@@ -540,14 +539,14 @@ class AWSSecurityAuditor(BaseAuditor):
                 account_id,
                 Severity.MEDIUM,
                 "CloudTrail",
-                f"Cuenta: {account_id}",
-                "Las trails multirregión activas ("
+                f"Account: {account_id}",
+                "The active multi-region trails ("
                 + ", ".join(sorted(logging_incomplete))
-                + ") no registran todos los eventos de gestión (lectura y "
-                "escritura): parte de la actividad de la cuenta no queda auditada.",
-                "Edita la trail y, en «Eventos de administración», marca «Lectura» "
-                "y «Escritura» (aws cloudtrail put-event-selectors con "
-                "ReadWriteType=All e IncludeManagementEvents=true).",
+                + ") do not log every management event (read and write): "
+                "part of the account's activity is not audited.",
+                "Edit the trail and, under Management events, select Read and "
+                "Write (aws cloudtrail put-event-selectors with "
+                "ReadWriteType=All and IncludeManagementEvents=true).",
             )
             return
         if unknown:
@@ -557,14 +556,14 @@ class AWSSecurityAuditor(BaseAuditor):
             account_id,
             Severity.HIGH,
             "CloudTrail",
-            f"Cuenta: {account_id}",
-            "La cuenta no tiene ninguna trail de CloudTrail multirregión activa: "
-            "las acciones que se hagan en ella no quedan registradas y un "
-            "incidente no se podría investigar.",
-            "Crea una trail multirregión con eventos de administración de lectura y "
-            "escritura (aws cloudtrail create-trail --is-multi-region-trail y "
-            "aws cloudtrail start-logging), o una trail de organización desde la "
-            "cuenta de administración.",
+            f"Account: {account_id}",
+            "The account has no active multi-region CloudTrail trail: actions "
+            "taken in it are not recorded and an incident could not be "
+            "investigated.",
+            "Create a multi-region trail with read and write management events "
+            "(aws cloudtrail create-trail --is-multi-region-trail and "
+            "aws cloudtrail start-logging), or an organization trail from the "
+            "management account.",
         )
 
     def _trail_management_coverage(
@@ -622,7 +621,7 @@ class AWSSecurityAuditor(BaseAuditor):
         bucket_name = bucket["Name"]
         try:
             region = self._bucket_region(bucket)
-            # Cliente de la región del bucket: evita redirecciones 301.
+            # Client in the bucket's region: avoids 301 redirects.
             s3_client = self._client("s3", region)
             bucket_block = self._bucket_public_access_block(s3_client, bucket_name)
             effective = effective_public_access_block(account_block, bucket_block)
@@ -635,29 +634,29 @@ class AWSSecurityAuditor(BaseAuditor):
                     bucket_name,
                     Severity.CRITICAL,
                     "S3",
-                    f"Bucket S3: {bucket_name} [{region}]",
-                    "El bucket es público por su política (bucket policy).",
-                    "Elimina las sentencias con Principal \"*\" de la política o "
-                    "restríngelas con condiciones, y activa Block Public Access.",
+                    f"S3 bucket: {bucket_name} [{region}]",
+                    "The bucket is public through its bucket policy.",
+                    "Remove the statements with Principal \"*\" from the policy or "
+                    "restrict them with conditions, and enable Block Public Access.",
                 )
             description = (
-                "El bucket no tiene bloqueado el acceso público (Block Public "
-                "Access incompleto en el bucket y en la cuenta)."
+                "The bucket does not block public access (Block Public Access "
+                "is incomplete on both the bucket and the account)."
             )
             if policy_public:
                 description += (
-                    " Su política es pública: RestrictPublicBuckets impide hoy el "
-                    "acceso, pero si se desactiva el bucket quedará expuesto."
+                    " Its policy is public: RestrictPublicBuckets blocks access "
+                    "today, but the bucket is exposed if it is turned off."
                 )
             return True, self._finding(
                 "s3-public-access-block",
                 bucket_name,
                 Severity.MEDIUM,
                 "S3",
-                f"Bucket S3: {bucket_name} [{region}]",
+                f"S3 bucket: {bucket_name} [{region}]",
                 description,
-                "Activa las 4 opciones de Block Public Access en la cuenta "
-                "o en el bucket.",
+                "Enable the 4 Block Public Access options on the account "
+                "or on the bucket.",
             )
         except (ClientError, BotoCoreError) as error:
             self.handle_resource_error(CHECK_S3, bucket_name, error)

@@ -20,10 +20,10 @@ Escribe y confirma con el usuario:
 - Clientes con `self._client(servicio, región)`. Usa paginadores siempre.
 - Regional: `ThreadPoolExecutor(max_workers=MAX_WORKERS)`, como hace `check_open_ports`.
 - Error en un recurso o región → `self.handle_resource_error(check, recurso, error)`. Si falla todo → `raise ResourceAccessError(...)`.
-- Hallazgos con `self._finding(...)`: descripción y remediación en español, concretas y accionables.
+- Hallazgos con `self._finding(...)`: descripción y remediación en inglés, concretas y accionables.
 - Lógica pura (evaluar una regla o una política) en funciones de módulo, para testearlas sin mocks.
 - Docstring en inglés con la matriz de severidad.
-- Catálogo: añade el `check_id` a `CHECK_IDS` en `cloudtriage/catalog/__init__.py` (en su lugar de prioridad para el «Top 5») y una entrada en `cloudtriage/catalog/en.json` y `es.json` con título, impacto en lenguaje de negocio, pasos en consola, comandos CLI (puede ser `[]`), enlace a la documentación oficial y control CIS. `tests/test_catalog.py` falla si falta.
+- Catálogo: añade el `check_id` a `CHECK_IDS` en `cloudtriage/catalog/__init__.py` (en su lugar de prioridad para el «Top 5») y una entrada en `cloudtriage/catalog/checks.json` con título, impacto en lenguaje de negocio, pasos en consola, comandos CLI (puede ser `[]`), enlace a la documentación oficial y control CIS. `tests/test_catalog.py` falla si falta.
 
 ## 3. Tests (`tests/test_<proveedor>_<servicio>.py`)
 Como mínimo:
@@ -39,8 +39,8 @@ Ojo con los valores por defecto de `moto`: no siempre coinciden con AWS (por eje
 Un check de cuenta (no de recurso) usa el id de cuenta como `resource-id`: `aws-<check-id>-<account-id>`.
 
 ## 4. Documentación
-- README (`README.md` en inglés y `README.es.md` en español, los dos): fila en la tabla de checks (proveedor, id, severidad, qué detecta) y acciones nuevas en la tabla de permisos mínimos.
-- CHANGELOG: entrada en `### Añadido` de la versión sin publicar.
+- README (`README.md`, en inglés): fila en la tabla de checks (proveedor, id, severidad, qué detecta) y acciones nuevas en la tabla de permisos mínimos.
+- CHANGELOG (en inglés): entrada en `### Added` de `## [Unreleased]`.
 
 ## 5. Verificación
 ```bash

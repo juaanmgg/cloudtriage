@@ -101,9 +101,9 @@ def test_console_user_without_mfa_is_high(iam_session):
 
     assert finding.id == "aws-iam-mfa-ana"
     assert finding.severity.value == "HIGH"
-    assert finding.resource == "Usuario IAM: ana"
+    assert finding.resource == "IAM user: ana"
     assert finding.description == (
-        "El usuario no tiene Autenticación Multifactor (MFA) habilitada."
+        "The user does not have multi-factor authentication (MFA) enabled."
     )
 
 
@@ -130,7 +130,7 @@ def test_root_without_mfa_is_critical(iam_session):
 
     assert finding.id == "aws-root-mfa-123456789012"
     assert finding.severity.value == "CRITICAL"
-    assert finding.resource == "Cuenta raíz: 123456789012"
+    assert finding.resource == "Root account: 123456789012"
 
 
 def test_mixed_report(iam_session):
@@ -182,7 +182,7 @@ def test_report_timeout_is_a_resource_error(iam_session):
 
     auditor = make_auditor(iam_session, clock=lambda: next(ticks))
 
-    with pytest.raises(ResourceAccessError, match="no se completó"):
+    with pytest.raises(ResourceAccessError, match="did not complete"):
         list(auditor.check_iam_mfa())
 
 
@@ -227,7 +227,7 @@ def test_expired_token_aborts(iam_session):
     [
         ("arn:aws:iam::123456789012:root", "123456789012"),
         ("arn:aws-us-gov:iam::210987654321:root", "210987654321"),
-        ("", "desconocida"),
+        ("", "unknown"),
     ],
 )
 def test_account_from_arn(arn, expected):

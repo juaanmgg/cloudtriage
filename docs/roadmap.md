@@ -9,7 +9,7 @@
 
 **En un minuto y con solo lectura, sabes las 5 cosas que más riesgo tienen en tu AWS o
 Azure y cómo arreglarlas, sin ruido.** Para equipos pequeños sin especialista en
-seguridad y para los consultores que les auditan, en inglés y en español.
+seguridad y para los consultores que les auditan, en inglés.
 
 No competimos en número de checks con Prowler (2.500+ checks gratis). Competimos en
 cero falsos positivos, en un informe que entiende alguien que no es de seguridad y en
@@ -30,15 +30,15 @@ antes de pasar a la siguiente. Calendario orientativo con 8–10 horas a la sema
 
 Condición: alguien ajeno instala y ejecuta en menos de 5 minutos.
 
-## Fase B · v2.1 El informe como producto (semanas 3–5)
+## Fase B · v3.0 El informe como producto (semanas 3–5)
 
-- [ ] Informe HTML de un solo fichero: «Top 5 de arreglos», puntuación de 0 a 100 y hallazgos por urgencia.
-- [ ] Remediación paso a paso por hallazgo (consola y CLI) y una frase de impacto en lenguaje de negocio.
-- [ ] `--lang en|es` para todos los textos de usuario.
+- [x] Informe HTML de un solo fichero: «Top 5 de arreglos», nota de A a F y hallazgos por urgencia.
+- [x] Remediación paso a paso por hallazgo (consola y CLI) y una frase de impacto en lenguaje de negocio.
+- [x] ~~`--lang en|es`~~ Todo en inglés (decisión de Juan del 2026-12-09).
 
 Condición: tres personas que no son de seguridad entienden su informe sin preguntar.
 
-## Fase C · v2.2 Cobertura de alto impacto (semanas 5–9)
+## Fase C · v3.1 Cobertura de alto impacto (semanas 5–9)
 
 - [ ] Laboratorio Terraform (cuenta AWS y suscripción Azure) con cada mala configuración conocida.
 - [ ] Checks, en este orden (severidad a decidir antes de programar cada uno):
@@ -59,13 +59,13 @@ Condición: tres personas que no son de seguridad entienden su informe sin pregu
 
 Condición: el laboratorio se detecta al 100 % y sin hallazgos de más.
 
-## Fase D · v2.3 Integración continua (semanas 9–11)
+## Fase D · v3.2 Integración continua (semanas 9–11)
 
 - [ ] GitHub Action oficial con `--fail-on-severity`.
 - [ ] Salida SARIF para la pestaña Security de GitHub.
 - [ ] Línea base y supresiones con motivo y caducidad: fallar solo con hallazgos nuevos.
 
-## Fase E · v3 Validación comercial (desde la semana 12)
+## Fase E · v4 Validación comercial (desde la semana 12)
 
 - [ ] Entrevistas con 5–10 consultores o MSP pequeños (Juan no conoce ninguno todavía:
   buscar en comunidades de AWS/Azure y en LinkedIn).
