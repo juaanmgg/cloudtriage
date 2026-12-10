@@ -70,6 +70,15 @@ SENSITIVE_PORTS = (
     SensitivePort(22, "open-ssh", "SSH"),
     SensitivePort(3389, "open-rdp", "RDP"),
 )
+# Database engines that must never listen on the Internet. All of them get a
+# single finding per security group, listing every exposed port.
+DATABASE_PORTS = (
+    SensitivePort(3306, "open-database-port", "MySQL/MariaDB"),
+    SensitivePort(5432, "open-database-port", "PostgreSQL"),
+    SensitivePort(1433, "open-database-port", "SQL Server"),
+    SensitivePort(27017, "open-database-port", "MongoDB"),
+    SensitivePort(6379, "open-database-port", "Redis"),
+)
 WORLD_IPV4 = "0.0.0.0/0"
 WORLD_IPV6 = "::/0"
 # Portless protocols: their FromPort/ToPort are an ICMP type/code.
@@ -494,7 +503,13 @@ class AWSSecurityAuditor(BaseAuditor):
         return list(self.requested_regions)
 
     def check_open_ports(self) -> Iterator[Finding]:
-        """Yield security groups exposing SSH or RDP to the Internet.
+        """Yield security groups exposing SSH, RDP or a database port to the Internet.
+
+        Severity: CRITICAL for all of them. SSH and RDP open to 0.0.0.0/0 are
+        brute-forced within minutes; database ports are scanned just as fast,
+        and engines such as Redis or MongoDB often run without authentication.
+        A group is reported even if nothing is attached to it yet (see
+        ``docs/decisions.md``).
 
         Regions are audited in parallel. A region that fails (for example
         ``UnauthorizedOperation`` or ``AuthFailure``) is recorded as a partial
@@ -557,6 +572,24 @@ class AWSSecurityAuditor(BaseAuditor):
                     f"Restrict port {spec.port} to known administration "
                     "networks or use a bastion / Session Manager.",
                 )
+        exposed = [
+            spec
+            for spec in DATABASE_PORTS
+            if any(rule_exposes_port(rule, spec.port) for rule in rules)
+        ]
+        if exposed:
+            ports = ", ".join(f"{spec.port} ({spec.label})" for spec in exposed)
+            yield self._finding(
+                "open-database-port",
+                f"{region}-{group_id}",
+                Severity.CRITICAL,
+                "EC2",
+                f"Security Group: {group_name} ({group_id}) [{region}]",
+                f"Database port{'s' if len(exposed) > 1 else ''} {ports} "
+                f"{'are' if len(exposed) > 1 else 'is'} open to the whole Internet.",
+                "Allow the database port only from the security groups of the "
+                "applications that use it, and keep the database in a private subnet.",
+            )
 
     def check_public_s3_buckets(self) -> Iterator[Finding]:
         """Yield S3 buckets that are public or lack an effective Public Access Block.

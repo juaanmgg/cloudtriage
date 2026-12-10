@@ -156,5 +156,20 @@
     ],
     "docs_url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id-credentials-access-keys-update.html",
     "cis": "CIS AWS Foundations 3.0.0 · 1.12, 1.14"
+  },
+  "open-database-port": {
+    "title": "Database port open to the whole internet",
+    "impact": "Automated scanners find open database ports within minutes and try default or leaked passwords. Some engines, such as Redis and MongoDB, are often deployed without any password at all, which hands over the data directly.",
+    "console_steps": [
+      "Open EC2 > Security Groups and choose the group named in the finding.",
+      "In Inbound rules, edit the rule for the database port and replace 0.0.0.0/0 or ::/0 with the security group of the application that uses the database.",
+      "If people need to connect from outside, use a VPN, a bastion or Session Manager port forwarding instead of opening the port."
+    ],
+    "cli": [
+      "aws ec2 revoke-security-group-ingress --group-id SG_ID --protocol tcp --port PORT --cidr 0.0.0.0/0",
+      "aws ec2 authorize-security-group-ingress --group-id SG_ID --protocol tcp --port PORT --source-group APP_SG_ID"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.RDSSecurityGroups.html",
+    "cis": null
   }
 }

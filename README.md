@@ -49,6 +49,7 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | AWS | `access-key-stale` | MEDIUM | Active IAM user access key older than 90 days (not rotated, or unused). Newer keys are never flagged. CIS AWS 1.12, 1.14. |
 | AWS | `open-ssh` | CRITICAL | Security groups with port 22 open to `0.0.0.0/0` or `::/0`, in **every enabled region**. |
 | AWS | `open-rdp` | CRITICAL | Same for port 3389 (RDP). |
+| AWS | `open-database-port` | CRITICAL | Security groups with a database port (3306, 5432, 1433, 27017, 6379) open to the internet: one finding per group listing every exposed port. |
 | AWS | `s3-public-policy` | CRITICAL | Bucket made public by its policy, unless `RestrictPublicBuckets` is on for the account or bucket. |
 | AWS | `s3-public-access-block` | MEDIUM | Bucket without effective Block Public Access (account + bucket), even if it isn't public yet. |
 | AWS | `cloudtrail-disabled` | HIGH / MEDIUM | No active multi-region trail (HIGH), or one that doesn't log all read and write management events (MEDIUM). CIS AWS 3.1. |

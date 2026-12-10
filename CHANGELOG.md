@@ -8,6 +8,10 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- New check `open-database-port` (CRITICAL): a security group opens MySQL,
+  PostgreSQL, SQL Server, MongoDB or Redis to `0.0.0.0/0` or `::/0`. One
+  finding per group lists every exposed port. Runs inside the existing
+  `open-ports` scan: no new calls or permissions.
 - New check `root-access-keys` (CRITICAL): the root account has an active
   access key (CIS AWS 1.4).
 - New check `access-key-stale` (MEDIUM): an IAM user's active access key is
