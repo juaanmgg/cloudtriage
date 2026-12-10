@@ -45,6 +45,8 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | :--- | :--- | :--- | :--- |
 | AWS | `root-mfa` | CRITICAL | Root account without MFA. |
 | AWS | `iam-mfa` | HIGH | IAM users **with a console password** and no MFA. Programmatic-only users are not flagged. |
+| AWS | `root-access-keys` | CRITICAL | Root account with an active access key. CIS AWS 1.4. |
+| AWS | `access-key-stale` | MEDIUM | Active IAM user access key older than 90 days (not rotated, or unused). Newer keys are never flagged. CIS AWS 1.12, 1.14. |
 | AWS | `open-ssh` | CRITICAL | Security groups with port 22 open to `0.0.0.0/0` or `::/0`, in **every enabled region**. |
 | AWS | `open-rdp` | CRITICAL | Same for port 3389 (RDP). |
 | AWS | `s3-public-policy` | CRITICAL | Bucket made public by its policy, unless `RestrictPublicBuckets` is on for the account or bucket. |
