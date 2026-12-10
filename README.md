@@ -194,7 +194,8 @@ pip install -r requirements-dev.txt
 ruff check . && mypy . && pytest --cov=. --cov-fail-under=85
 ```
 
-Tests never reach a real cloud (mocks, `Stubber` and `moto`). Changes are listed in the
+Tests never reach a real cloud (mocks, `Stubber` and `moto`). Before a release, the
+[Terraform lab](https://github.com/juaanmgg/cloudtriage/blob/main/lab/README.md) checks every finding against a real sandbox account. Changes are listed in the
 [CHANGELOG](https://github.com/juaanmgg/cloudtriage/blob/main/CHANGELOG.md) and the reasoning behind decisions in
 [docs/decisions.md](https://github.com/juaanmgg/cloudtriage/blob/main/docs/decisions.md).
 

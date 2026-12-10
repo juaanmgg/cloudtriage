@@ -24,3 +24,10 @@ temp/
 build/
 dist/
 *.egg-info/
+# Laboratorio Terraform: estado y salidas con ids de la cuenta de pruebas
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+lab/*/outputs.json

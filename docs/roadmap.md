@@ -40,7 +40,7 @@ Condición: tres personas que no son de seguridad entienden su informe sin pregu
 
 ## Fase C · v3.1 Cobertura de alto impacto (semanas 5–9)
 
-- [ ] Laboratorio Terraform (cuenta AWS y suscripción Azure) con cada mala configuración conocida.
+- [x] Laboratorio Terraform (cuenta AWS y suscripción Azure) con cada mala configuración conocida (`lab/`).
 - [ ] Checks, en este orden (severidad a decidir antes de programar cada uno):
   1. AWS: cuenta raíz con claves de acceso.
   2. AWS: claves de acceso de más de 90 días o sin uso.
@@ -54,7 +54,7 @@ Condición: tres personas que no son de seguridad entienden su informe sin pregu
   10. AWS: instancias EC2 con IMDSv1.
   11. AWS: cifrado de EBS por defecto desactivado.
   12. AWS: política de contraseñas de IAM débil.
-  13. Azure: Defender for Cloud sin planes activos.
+  13. ~~Azure: Defender for Cloud sin planes activos.~~ Descartado (ver `docs/decisions.md`).
 - [ ] Cada check mapeado a su control CIS en el informe.
 
 Condición: el laboratorio se detecta al 100 % y sin hallazgos de más.

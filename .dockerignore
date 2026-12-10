@@ -35,3 +35,4 @@ mypy.ini
 pytest.ini
 CLAUDE.md
 .claude/
+lab/
