@@ -28,6 +28,7 @@ classifiers = [
 dependencies = [
     "azure-core>=1.41.0,<2",
     "azure-identity>=1.27.1,<2",
+    "azure-mgmt-network>=33.2.0,<34",
     "azure-mgmt-resource-subscriptions>=1.0.0,<2",
     "azure-mgmt-storage>=25.3.0,<26",
     "boto3>=1.44.17,<2",

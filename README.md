@@ -54,6 +54,7 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | AWS | `s3-public-access-block` | MEDIUM | Bucket without effective Block Public Access (account + bucket), even if it isn't public yet. |
 | AWS | `cloudtrail-disabled` | HIGH / MEDIUM | No active multi-region trail (HIGH), or one that doesn't log all read and write management events (MEDIUM). CIS AWS 3.1. |
 | Azure | `account-public` | HIGH | Storage account that doesn't disable anonymous blob access (`allowBlobPublicAccess` true or unset). |
+| Azure | `nsg-open-ssh`, `nsg-open-rdp` | CRITICAL | Network security group that lets the internet reach port 22 or 3389, unless a higher-priority Deny rule blocks it. CIS Azure 7.1, 7.2. |
 | Azure | `container-public` | CRITICAL / HIGH | Container with `Blob` or `Container` public access: CRITICAL when the account explicitly allows it, HIGH when unset. |
 
 More high-impact checks (access keys, public snapshots, open database ports, NSGs, SQL
@@ -74,6 +75,12 @@ firewalls…) are coming in v3.1: see the [roadmap](https://github.com/juaanmgg/
 management plane (Azure Resource Manager). Pick the subscription with
 `--azure-subscription` or `AZURE_SUBSCRIPTION_ID`; with neither, every active
 subscription the identity can see is audited.
+
+| Check | Actions |
+| :--- | :--- |
+| Storage | `Microsoft.Storage/storageAccounts/read`, `Microsoft.Storage/storageAccounts/blobServices/containers/read` |
+| Network | `Microsoft.Network/networkSecurityGroups/read` |
+| Subscriptions | `Microsoft.Resources/subscriptions/read` (only when no subscription is given) |
 
 ## Usage
 

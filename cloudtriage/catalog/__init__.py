@@ -21,6 +21,8 @@ CHECK_IDS: tuple[str, ...] = (
     "open-ssh",
     "open-rdp",
     "open-database-port",
+    "nsg-open-ssh",
+    "nsg-open-rdp",
     "root-access-keys",
     "root-mfa",
     "account-public",

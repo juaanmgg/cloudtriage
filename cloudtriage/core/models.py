@@ -58,6 +58,19 @@ class Finding:
 
 
 @dataclass(frozen=True, slots=True)
+class SensitivePort:
+    """A port that must never be reachable from the whole Internet.
+
+    ``check_id`` is the finding type emitted when it is (see
+    :mod:`cloudtriage.catalog`).
+    """
+
+    port: int
+    check_id: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
 class ScanError:
     """A non-fatal error: a resource, region or check that could not be audited."""
 

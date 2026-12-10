@@ -8,6 +8,11 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- New Azure checks `nsg-open-ssh` and `nsg-open-rdp` (CRITICAL): a network
+  security group lets the internet (`*`, `Internet`, `0.0.0.0/0`) reach port 22
+  or 3389. Rules are evaluated by priority, so a higher-priority Deny for the
+  internet cancels the exposure. Uses `Microsoft.Network/networkSecurityGroups/read`
+  (in `Reader`). New dependency: `azure-mgmt-network`.
 - New check `open-database-port` (CRITICAL): a security group opens MySQL,
   PostgreSQL, SQL Server, MongoDB or Redis to `0.0.0.0/0` or `::/0`. One
   finding per group lists every exposed port. Runs inside the existing

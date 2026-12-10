@@ -9,7 +9,6 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -29,7 +28,7 @@ from cloudtriage.core.exceptions import (
     CSPMError,
     ResourceAccessError,
 )
-from cloudtriage.core.models import CloudProvider, Finding, Severity
+from cloudtriage.core.models import CloudProvider, Finding, SensitivePort, Severity
 
 LOGGER = logging.getLogger(__name__)
 AWS_CLIENT_CONFIG = Config(
@@ -55,15 +54,6 @@ DEFAULT_REGION = "us-east-1"
 MAX_WORKERS = 10
 # Shape of an AWS region code: eu-west-1, us-gov-west-1, ap-southeast-4...
 REGION_PATTERN = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d+$")
-
-
-@dataclass(frozen=True)
-class SensitivePort:
-    """A port that must never be reachable from the whole Internet."""
-
-    port: int
-    check_id: str
-    label: str
 
 
 SENSITIVE_PORTS = (

@@ -17,11 +17,13 @@ from azure.core.exceptions import (
 )
 from azure.core.pipeline.transport import HttpTransport
 from azure.core.rest._http_response_impl import HttpResponseImpl
+from azure.mgmt.network import NetworkManagementClient
 from azure.mgmt.resource.subscriptions import models as subscription_models
 from azure.mgmt.storage import StorageManagementClient
 from azure.mgmt.storage import models as storage_models
 
 from cloudtriage.azure_auditor import (
+    CHECK_NSG,
     CHECK_STORAGE,
     MANAGEMENT_SCOPE,
     AzureSecurityAuditor,
@@ -97,12 +99,36 @@ class FakeStorage:
         return self.clients[subscription_id]
 
 
-def make_auditor(storage, subscriptions=(SUB_A,), subscription_client=None):
+class FakeNetwork:
+    """NetworkManagementClient double keyed by subscription (no NSGs by default)."""
+
+    def __init__(self):
+        self.groups: dict[str, object] = {}
+        self.calls: list[tuple[object, str]] = []
+
+    def add(self, subscription_id, groups=(), error=None):
+        self.groups[subscription_id] = error if error is not None else list(groups)
+
+    def __call__(self, credential, subscription_id):
+        self.calls.append((credential, subscription_id))
+        client = MagicMock(name=f"network-{subscription_id}")
+        value = self.groups.get(subscription_id, [])
+        if isinstance(value, Exception):
+            client.network_security_groups.list_all.side_effect = value
+        else:
+            client.network_security_groups.list_all.return_value = iter(value)
+        return client
+
+
+def make_auditor(
+    storage, subscriptions=(SUB_A,), subscription_client=None, network=None
+):
     return AzureSecurityAuditor(
         subscription_ids=list(subscriptions) if subscriptions else None,
         credential="credencial",
         storage_client_factory=storage,
         subscription_client=subscription_client,
+        network_client_factory=network if network is not None else FakeNetwork(),
     )
 
 
@@ -298,16 +324,19 @@ def test_subscription_id_is_trimmed():
     assert parse_subscription_id(f"  {SUB_A} ") == SUB_A
 
 
+@patch("cloudtriage.azure_auditor.NetworkManagementClient")
 @patch("cloudtriage.azure_auditor.StorageManagementClient")
 @patch("cloudtriage.azure_auditor.DefaultAzureCredential")
-def test_default_clients(mock_credential, mock_storage_client):
+def test_default_clients(mock_credential, mock_storage_client, mock_network_client):
     mock_storage_client.return_value.storage_accounts.list.return_value = []
+    mock_network_client.return_value.network_security_groups.list_all.return_value = []
 
     auditor = AzureSecurityAuditor(subscription_ids=[SUB_A])
     assert list(auditor.audit()) == []
 
     mock_credential.assert_called_once_with()
     mock_storage_client.assert_called_once_with(mock_credential.return_value, SUB_A)
+    mock_network_client.assert_called_once_with(mock_credential.return_value, SUB_A)
 
 
 # ---------------------------------------------------------------------------
@@ -334,10 +363,13 @@ def test_failing_subscription_is_partial_error():
 def test_all_subscriptions_failing_fails_the_check():
     storage = FakeStorage()
     storage.add(SUB_A, error=ServiceRequestError("timeout"))
+    network = FakeNetwork()
+    network.add(SUB_A, error=ServiceRequestError("timeout"))
 
-    auditor = make_auditor(storage)
+    auditor = make_auditor(storage, network=network)
 
     assert list(auditor.audit()) == []
+    assert auditor.checks_failed == [CHECK_STORAGE, CHECK_NSG]
     assert auditor.all_checks_failed is True
 
 
@@ -518,8 +550,38 @@ def test_real_storage_client_against_arm_json():
         f"/subscriptions/{SUB_A}/resourceGroups/RG1"
         "/providers/Microsoft.Storage/storageAccounts/acc1"
     )
+    nsg_path = f"/subscriptions/{SUB_A}/providers/Microsoft.Network/networkSecurityGroups"
     transport = _ARMTransport(
         {
+            nsg_path: {
+                "value": [
+                    {
+                        "id": (
+                            f"/subscriptions/{SUB_A}/resourceGroups/RG1"
+                            "/providers/Microsoft.Network/networkSecurityGroups/web-nsg"
+                        ),
+                        "name": "web-nsg",
+                        "location": "westeurope",
+                        "properties": {
+                            "securityRules": [
+                                {
+                                    "name": "ssh",
+                                    "properties": {
+                                        "protocol": "Tcp",
+                                        "sourceAddressPrefix": "Internet",
+                                        "sourcePortRange": "*",
+                                        "destinationAddressPrefix": "*",
+                                        "destinationPortRange": "22",
+                                        "access": "Allow",
+                                        "priority": 100,
+                                        "direction": "Inbound",
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                ]
+            },
             accounts_path: {
                 "value": [
                     {
@@ -544,6 +606,9 @@ def test_real_storage_client_against_arm_json():
         storage_client_factory=lambda credential, sub: StorageManagementClient(
             credential, sub, transport=transport
         ),
+        network_client_factory=lambda credential, sub: NetworkManagementClient(
+            credential, sub, transport=transport
+        ),
     )
 
     findings = list(auditor.audit())
@@ -551,9 +616,11 @@ def test_real_storage_client_against_arm_json():
     assert [(f.severity.value, f.id) for f in findings] == [
         ("HIGH", f"azure-account-public-{SUB_A}-acc1"),
         ("CRITICAL", f"azure-container-public-{SUB_A}-acc1-pub"),
+        ("CRITICAL", f"azure-nsg-open-ssh-{SUB_A}-RG1-web-nsg"),
     ]
     assert auditor.errors == []
     assert transport.paths == [
         accounts_path,
         f"{account_id}/blobServices/default/containers",
+        nsg_path,
     ]
