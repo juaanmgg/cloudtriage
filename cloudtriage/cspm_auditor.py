@@ -7,10 +7,10 @@ import os
 import re
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
@@ -80,6 +80,9 @@ CHECK_IAM = "iam-mfa"
 ROOT_ACCOUNT_USER = "<root_account>"
 CREDENTIAL_REPORT_TIMEOUT_SECONDS = 60.0
 CREDENTIAL_REPORT_POLL_SECONDS = 2.0
+CHECK_ACCESS_KEYS = "iam-access-keys"
+ACCESS_KEY_MAX_AGE = timedelta(days=90)
+ACCESS_KEY_SLOTS = (1, 2)
 CHECK_S3 = "public-s3"
 NO_PUBLIC_ACCESS_BLOCK = "NoSuchPublicAccessBlockConfiguration"
 PUBLIC_ACCESS_BLOCK_OPTIONS = (
@@ -125,6 +128,15 @@ def account_from_arn(arn: str) -> str:
     """Return the account id of an ARN (``arn:aws:iam::123456789012:root``)."""
     parts = arn.split(":")
     return parts[4] if len(parts) > 4 and parts[4] else "unknown"
+
+
+def parse_report_date(value: str) -> datetime | None:
+    """Parse a credential report timestamp; ``None`` for ``N/A`` and blanks."""
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def error_code(error: ClientError) -> str:
@@ -234,6 +246,8 @@ class AWSSecurityAuditor(BaseAuditor):
         # Injectable so that tests never really wait.
         self.sleep = time.sleep
         self.monotonic = time.monotonic
+        self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
+        self._credential_report: list[dict[str, str]] | None = None
         self.iam_client = self._client("iam")
         self.ec2_client = self._client("ec2")
         self.s3_client = self._client("s3")
@@ -265,6 +279,7 @@ class AWSSecurityAuditor(BaseAuditor):
         """
         self.regions = self.resolve_regions()
         yield from self.run_check(CHECK_IAM, self.check_iam_mfa)
+        yield from self.run_check(CHECK_ACCESS_KEYS, self.check_iam_access_keys)
         yield from self.run_check("open-ports", self.check_open_ports)
         yield from self.run_check(CHECK_S3, self.check_public_s3_buckets)
         yield from self.run_check(CHECK_CLOUDTRAIL, self.check_cloudtrail)
@@ -336,8 +351,98 @@ class AWSSecurityAuditor(BaseAuditor):
                     "Enable MFA for the IAM user.",
                 )
 
+    def check_iam_access_keys(self) -> Iterator[Finding]:
+        """Yield active access keys of the root account and stale user keys.
+
+        Severity matrix:
+
+        * Root account with an active access key: CRITICAL (CIS AWS 1.4). The
+          key has unrestricted, unscoped power over the whole account.
+        * IAM user key active for more than 90 days without rotation: MEDIUM
+          (CIS 1.14). ``access_key_N_last_rotated`` is the key's creation date
+          when it was never rotated, so an old key unused for 90 days (CIS
+          1.12) is covered too, and the finding says so.
+
+        A user key created less than 90 days ago is never reported, used or not.
+        Uses the IAM credential report shared with :meth:`check_iam_mfa`.
+        """
+        LOGGER.info("Auditing IAM access keys (credential report)...")
+        now = self.now()
+        for row in self.credential_report():
+            user = row.get("user", "")
+            active = [
+                slot
+                for slot in ACCESS_KEY_SLOTS
+                if row.get(f"access_key_{slot}_active", "").lower() == "true"
+            ]
+            if user == ROOT_ACCOUNT_USER:
+                if active:
+                    account_id = account_from_arn(row.get("arn", ""))
+                    yield self._finding(
+                        "root-access-keys",
+                        account_id,
+                        Severity.CRITICAL,
+                        "IAM",
+                        f"Root account: {account_id}",
+                        "The root account has an active access key: anyone who "
+                        "gets it controls the whole account, with no way to "
+                        "limit its permissions.",
+                        "Delete the root user's access keys and use IAM roles "
+                        "or users with only the permissions they need.",
+                    )
+                continue
+            for slot in active:
+                finding = self._stale_key_finding(row, user, slot, now)
+                if finding is not None:
+                    yield finding
+
+    def _stale_key_finding(
+        self, row: dict[str, str], user: str, slot: int, now: datetime
+    ) -> Finding | None:
+        created = parse_report_date(row.get(f"access_key_{slot}_last_rotated", ""))
+        if created is None or now - created <= ACCESS_KEY_MAX_AGE:
+            return None
+        age = (now - created).days
+        last_used = parse_report_date(row.get(f"access_key_{slot}_last_used_date", ""))
+        if last_used is None or now - last_used > ACCESS_KEY_MAX_AGE:
+            unused = (
+                "has never been used"
+                if last_used is None
+                else f"has not been used for {(now - last_used).days} days"
+            )
+            description = (
+                f"Access key {slot} is {age} days old and {unused}: an unused, "
+                "active key is a credential that can leak with no benefit."
+            )
+            remediation = (
+                "Deactivate the key, check that nothing breaks, and delete it."
+            )
+        else:
+            description = (
+                f"Access key {slot} has not been rotated for {age} days: the "
+                "longer a key lives, the more places it can leak from."
+            )
+            remediation = (
+                "Create a new key, switch the applications to it, then "
+                "deactivate and delete the old one. Prefer IAM roles where possible."
+            )
+        return self._finding(
+            "access-key-stale",
+            f"{user}-key{slot}",
+            Severity.MEDIUM,
+            "IAM",
+            f"IAM user: {user} (access key {slot})",
+            description,
+            remediation,
+        )
+
     def credential_report(self) -> list[dict[str, str]]:
-        """Generate the IAM credential report, wait until COMPLETE and parse it."""
+        """Generate the IAM credential report, wait until COMPLETE and parse it.
+
+        The parsed report is cached: the IAM checks share one report per audit.
+        """
+        if self._credential_report is not None:
+            return self._credential_report
         deadline = self.monotonic() + CREDENTIAL_REPORT_TIMEOUT_SECONDS
         while True:
             state = self.iam_client.generate_credential_report().get("State")
@@ -352,7 +457,8 @@ class AWSSecurityAuditor(BaseAuditor):
             self.sleep(CREDENTIAL_REPORT_POLL_SECONDS)
         content = self.iam_client.get_credential_report()["Content"]
         text = content.decode("utf-8") if isinstance(content, bytes) else str(content)
-        return list(csv.DictReader(io.StringIO(text)))
+        self._credential_report = list(csv.DictReader(io.StringIO(text)))
+        return self._credential_report
 
     def resolve_regions(self) -> list[str]:
         """Return the regions to audit: enabled regions, optionally filtered.

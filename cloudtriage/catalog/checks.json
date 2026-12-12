@@ -127,5 +127,34 @@
     ],
     "docs_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
     "cis": "CIS AWS Foundations 3.0.0 · 2.1.4"
+  },
+  "root-access-keys": {
+    "title": "Root account with active access keys",
+    "impact": "An access key for the root user works from anywhere, can do anything in the account and cannot be limited by any policy. If it leaks from a laptop, a script or a repository, the attacker owns the account.",
+    "console_steps": [
+      "Sign in as the root user and open Security credentials from the account menu (top right).",
+      "Under Access keys, deactivate each key and check that nothing stops working.",
+      "Delete the keys. For automation, use an IAM role or an IAM user with only the permissions it needs."
+    ],
+    "cli": [],
+    "docs_url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_root-user_manage_delete-key.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 1.4"
+  },
+  "access-key-stale": {
+    "title": "IAM access key older than 90 days",
+    "impact": "Long-lived keys end up copied into scripts, laptops and CI settings. The older a key is, the more places it can leak from, and an unused key is pure risk with no benefit.",
+    "console_steps": [
+      "Open IAM > Users, choose the user and open the Security credentials tab.",
+      "If the key is not used, deactivate it, wait a few days to check nothing breaks, then delete it.",
+      "If it is used, create a second key, switch the application to it, then deactivate and delete the old one."
+    ],
+    "cli": [
+      "aws iam list-access-keys --user-name USER",
+      "aws iam create-access-key --user-name USER",
+      "aws iam update-access-key --user-name USER --access-key-id OLD_KEY_ID --status Inactive",
+      "aws iam delete-access-key --user-name USER --access-key-id OLD_KEY_ID"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id-credentials-access-keys-update.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 1.12, 1.14"
   }
 }

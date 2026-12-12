@@ -6,6 +6,16 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- New check `root-access-keys` (CRITICAL): the root account has an active
+  access key (CIS AWS 1.4).
+- New check `access-key-stale` (MEDIUM): an IAM user's active access key is
+  more than 90 days old; the finding says whether to rotate it (in use) or
+  delete it (unused). Keys younger than 90 days are never reported.
+- Both reuse the IAM credential report: no new permissions, and the IAM checks
+  now generate the report only once per audit.
+
 ## [3.0.0] - 2026-12-10
 
 ### ⚠️ Breaking changes
