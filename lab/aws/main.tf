@@ -70,6 +70,44 @@ resource "aws_vpc_security_group_ingress_rule" "ssh_private" {
   cidr_ipv4         = "10.0.0.0/8"
 }
 
+# --- open-database-port ----------------------------------------------------------
+
+resource "aws_security_group" "open_database" {
+  name        = "cloudtriage-lab-open-database"
+  description = "cloudtriage lab: PostgreSQL and Redis open to the Internet"
+  vpc_id      = data.aws_vpc.default.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "postgres_world" {
+  security_group_id = aws_security_group.open_database.id
+  ip_protocol       = "tcp"
+  from_port         = 5432
+  to_port           = 5432
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "redis_world" {
+  security_group_id = aws_security_group.open_database.id
+  ip_protocol       = "tcp"
+  from_port         = 6379
+  to_port           = 6379
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_security_group" "private_database" {
+  name        = "cloudtriage-lab-private-database"
+  description = "cloudtriage lab: MySQL only from the app security group (must not be flagged)"
+  vpc_id      = data.aws_vpc.default.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "mysql_from_app" {
+  security_group_id            = aws_security_group.private_database.id
+  ip_protocol                  = "tcp"
+  from_port                    = 3306
+  to_port                      = 3306
+  referenced_security_group_id = aws_security_group.private_admin.id
+}
+
 # --- s3-public-policy / s3-public-access-block ---------------------------------
 # Needs the account-level Block Public Access to be off; see lab/README.md.
 
@@ -158,6 +196,7 @@ output "expected_findings" {
   value = [
     "aws-open-ssh-${var.region}-${aws_security_group.open_admin.id}",
     "aws-open-rdp-${var.region}-${aws_security_group.open_admin.id}",
+    "aws-open-database-port-${var.region}-${aws_security_group.open_database.id}",
     "aws-s3-public-policy-${aws_s3_bucket.public_policy.id}",
     "aws-s3-public-access-block-${aws_s3_bucket.unblocked.id}",
     "aws-iam-mfa-${aws_iam_user.console_no_mfa.name}",
@@ -169,6 +208,8 @@ output "lab_resources" {
   value = [
     aws_security_group.open_admin.id,
     aws_security_group.private_admin.id,
+    aws_security_group.open_database.id,
+    aws_security_group.private_database.id,
     aws_s3_bucket.public_policy.id,
     aws_s3_bucket.unblocked.id,
     aws_s3_bucket.blocked.id,

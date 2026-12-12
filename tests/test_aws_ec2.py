@@ -150,11 +150,85 @@ def test_detects_rdp_and_ssh_in_the_same_group(fake_session):
     findings = list(AWSSecurityAuditor(session=fake_session).check_open_ports())
 
     assert sorted(f.id for f in findings) == [
+        "aws-open-database-port-us-east-1-sg-1",
         "aws-open-rdp-us-east-1-sg-1",
         "aws-open-ssh-us-east-1-sg-1",
     ]
     rdp = next(f for f in findings if "rdp" in f.id)
     assert rdp.description == "Port 3389 (RDP) is open to the whole Internet."
+
+
+@pytest.mark.parametrize(
+    "port, label",
+    [
+        (3306, "MySQL/MariaDB"),
+        (5432, "PostgreSQL"),
+        (1433, "SQL Server"),
+        (27017, "MongoDB"),
+        (6379, "Redis"),
+    ],
+)
+def test_database_port_open_to_internet_is_critical(fake_session, port, label):
+    setup_regions(
+        fake_session, {"eu-west-1": [sg("sg-7", rule(port, port), name="db")]}
+    )
+
+    [finding] = list(AWSSecurityAuditor(session=fake_session).check_open_ports())
+
+    assert finding.id == "aws-open-database-port-eu-west-1-sg-7"
+    assert finding.check_id == "open-database-port"
+    assert finding.severity.value == "CRITICAL"
+    assert finding.resource == "Security Group: db (sg-7) [eu-west-1]"
+    assert finding.description == (
+        f"Database port {port} ({label}) is open to the whole Internet."
+    )
+
+
+def test_several_database_ports_give_one_finding_per_group(fake_session):
+    setup_regions(
+        fake_session,
+        {
+            "eu-west-1": [
+                sg(
+                    "sg-7",
+                    rule(5432, 5432),
+                    rule(6379, 6379, ipv4=(), ipv6=("::/0",)),
+                    rule(3306, 3306, ipv4=("10.0.0.0/8",)),
+                )
+            ]
+        },
+    )
+
+    [finding] = list(AWSSecurityAuditor(session=fake_session).check_open_ports())
+
+    assert finding.description == (
+        "Database ports 5432 (PostgreSQL), 6379 (Redis) are open to the whole Internet."
+    )
+
+
+def test_database_port_open_to_a_private_network_is_not_reported(fake_session):
+    setup_regions(
+        fake_session,
+        {"eu-west-1": [sg("sg-7", rule(3306, 3306, ipv4=("10.0.0.0/8", "203.0.113.4/32")))]},
+    )
+
+    assert list(AWSSecurityAuditor(session=fake_session).check_open_ports()) == []
+
+
+def test_database_port_in_a_failing_region_is_a_partial_error(fake_session):
+    setup_regions(
+        fake_session,
+        {
+            "ap-south-2": client_error("UnauthorizedOperation"),
+            "eu-west-1": [sg("sg-7", rule(27017, 27017))],
+        },
+    )
+
+    auditor = AWSSecurityAuditor(session=fake_session)
+    findings = list(auditor.run_check("open-ports", auditor.check_open_ports))
+
+    assert [f.id for f in findings] == ["aws-open-database-port-eu-west-1-sg-7"]
+    assert [e.resource for e in auditor.errors] == ["ap-south-2"]
 
 
 def test_one_finding_per_group_and_port_even_with_several_rules(fake_session):

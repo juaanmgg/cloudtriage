@@ -20,6 +20,7 @@ CHECK_IDS: tuple[str, ...] = (
     "container-public",
     "open-ssh",
     "open-rdp",
+    "open-database-port",
     "root-access-keys",
     "root-mfa",
     "account-public",
