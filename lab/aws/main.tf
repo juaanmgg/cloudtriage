@@ -10,6 +10,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.0"
+    }
   }
 }
 
@@ -108,6 +112,43 @@ resource "aws_vpc_security_group_ingress_rule" "mysql_from_app" {
   referenced_security_group_id = aws_security_group.private_admin.id
 }
 
+# --- rds-public / rds-snapshot-public ------------------------------------------------
+# The smallest PostgreSQL instance, empty, publicly accessible behind the open
+# database security group above: rds-public must be CRITICAL. Its manual
+# snapshot is shared with "all" (public); a second one stays private.
+# ebs-snapshot-public is not in the lab: Terraform cannot make an EBS snapshot
+# public (only share it with account ids); unit tests cover it.
+
+resource "random_password" "db" {
+  length  = 24
+  special = false
+}
+
+resource "aws_db_instance" "public" {
+  identifier             = "cloudtriage-lab-public-db"
+  engine                 = "postgres"
+  instance_class         = "db.t4g.micro"
+  allocated_storage      = 20
+  username               = "labadmin"
+  password               = random_password.db.result
+  publicly_accessible    = true
+  vpc_security_group_ids = [aws_security_group.open_database.id]
+  skip_final_snapshot    = true
+  apply_immediately      = true
+}
+
+resource "aws_db_snapshot" "public" {
+  db_instance_identifier = aws_db_instance.public.identifier
+  db_snapshot_identifier = "cloudtriage-lab-public-snapshot"
+  shared_accounts        = ["all"]
+}
+
+resource "aws_db_snapshot" "private" {
+  db_instance_identifier = aws_db_instance.public.identifier
+  db_snapshot_identifier = "cloudtriage-lab-private-snapshot"
+  depends_on             = [aws_db_snapshot.public]
+}
+
 # --- s3-public-policy / s3-public-access-block ---------------------------------
 # Needs the account-level Block Public Access to be off; see lab/README.md.
 
@@ -197,6 +238,8 @@ output "expected_findings" {
     "aws-open-ssh-${var.region}-${aws_security_group.open_admin.id}",
     "aws-open-rdp-${var.region}-${aws_security_group.open_admin.id}",
     "aws-open-database-port-${var.region}-${aws_security_group.open_database.id}",
+    "aws-rds-public-${var.region}-${aws_db_instance.public.identifier}",
+    "aws-rds-snapshot-public-${var.region}-${aws_db_snapshot.public.db_snapshot_identifier}",
     "aws-s3-public-policy-${aws_s3_bucket.public_policy.id}",
     "aws-s3-public-access-block-${aws_s3_bucket.unblocked.id}",
     "aws-iam-mfa-${aws_iam_user.console_no_mfa.name}",
@@ -210,6 +253,9 @@ output "lab_resources" {
     aws_security_group.private_admin.id,
     aws_security_group.open_database.id,
     aws_security_group.private_database.id,
+    aws_db_instance.public.identifier,
+    aws_db_snapshot.public.db_snapshot_identifier,
+    aws_db_snapshot.private.db_snapshot_identifier,
     aws_s3_bucket.public_policy.id,
     aws_s3_bucket.unblocked.id,
     aws_s3_bucket.blocked.id,

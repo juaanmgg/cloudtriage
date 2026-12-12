@@ -201,5 +201,49 @@
     ],
     "docs_url": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
     "cis": "CIS Microsoft Azure Foundations 3.0.0 · 7.1"
+  },
+  "ebs-snapshot-public": {
+    "title": "Public EBS snapshot",
+    "impact": "A public snapshot is a full copy of a disk that any AWS account can turn into a volume and read: files, databases, keys and passwords stored on that disk included. Scanners look for them continuously.",
+    "console_steps": [
+      "Open EC2 > Snapshots and choose the snapshot named in the finding.",
+      "Choose Actions > Snapshot settings > Modify permissions and select Private.",
+      "To share it, add only the specific AWS account ids that need it. Consider turning on Block public access for snapshots in the EC2 console."
+    ],
+    "cli": [
+      "aws ec2 modify-snapshot-attribute --snapshot-id SNAPSHOT_ID --attribute createVolumePermission --operation-type remove --group-names all --region REGION",
+      "aws ec2 enable-snapshot-block-public-access --state block-all-sharing --region REGION"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-modifying-snapshot-permissions.html",
+    "cis": null
+  },
+  "rds-snapshot-public": {
+    "title": "Public RDS or Aurora snapshot",
+    "impact": "Any AWS account can restore a public database snapshot and read every table in it. It is one of the most common causes of large data leaks in AWS.",
+    "console_steps": [
+      "Open RDS > Snapshots, choose the snapshot named in the finding and select Actions > Share snapshot.",
+      "Set DB snapshot visibility to Private.",
+      "If another account needs it, add only that account id."
+    ],
+    "cli": [
+      "aws rds modify-db-snapshot-attribute --db-snapshot-identifier SNAPSHOT_ID --attribute-name restore --values-to-remove all --region REGION",
+      "aws rds modify-db-cluster-snapshot-attribute --db-cluster-snapshot-identifier SNAPSHOT_ID --attribute-name restore --values-to-remove all --region REGION"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ShareSnapshot.Public.html",
+    "cis": null
+  },
+  "rds-public": {
+    "title": "RDS database reachable from the internet",
+    "impact": "A publicly accessible database has an address on the internet. If its security group lets the internet in, anyone can try passwords against it; if not, it is one rule change away from that.",
+    "console_steps": [
+      "Open RDS > Databases, choose the instance named in the finding and select Modify.",
+      "Under Connectivity > Additional configuration, set Public access to Not publicly accessible and apply the change.",
+      "Connect from applications inside the VPC, or through a VPN or bastion."
+    ],
+    "cli": [
+      "aws rds modify-db-instance --db-instance-identifier DB_ID --no-publicly-accessible --apply-immediately --region REGION"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/AmazonRDS/latest/gettingstartedguide/security-public-private.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 2.3.3"
   }
 }

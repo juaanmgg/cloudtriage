@@ -91,6 +91,8 @@ PUBLIC_ACCESS_BLOCK_OPTIONS = (
     "RestrictPublicBuckets",
 )
 CHECK_CLOUDTRAIL = "cloudtrail-disabled"
+CHECK_SNAPSHOTS = "public-snapshots"
+CHECK_RDS_PUBLIC = "rds-public"
 READ_WRITE_ALL = frozenset({"ReadOnly", "WriteOnly"})
 # Marker for a stopped trail (unlike the empty set of an active trail that
 # logs no management events).
@@ -127,6 +129,16 @@ def account_from_arn(arn: str) -> str:
     """Return the account id of an ARN (``arn:aws:iam::123456789012:root``)."""
     parts = arn.split(":")
     return parts[4] if len(parts) > 4 and parts[4] else "unknown"
+
+
+def snapshot_is_public(attributes: dict[str, Any]) -> bool:
+    """True if an RDS snapshot's ``restore`` attribute includes ``all``."""
+    return any(
+        attribute.get("AttributeName") == "restore"
+        and "all" in attribute.get("AttributeValues", [])
+        for attribute in attributes.get("DBSnapshotAttributes", [])
+        + attributes.get("DBClusterSnapshotAttributes", [])
+    )
 
 
 def parse_report_date(value: str) -> datetime | None:
@@ -282,6 +294,8 @@ class AWSSecurityAuditor(BaseAuditor):
         yield from self.run_check("open-ports", self.check_open_ports)
         yield from self.run_check(CHECK_S3, self.check_public_s3_buckets)
         yield from self.run_check(CHECK_CLOUDTRAIL, self.check_cloudtrail)
+        yield from self.run_check(CHECK_SNAPSHOTS, self.check_public_snapshots)
+        yield from self.run_check(CHECK_RDS_PUBLIC, self.check_rds_public)
 
     def translate_error(self, error: Exception) -> CSPMError | None:
         """Map botocore exceptions to domain exceptions."""
@@ -505,20 +519,36 @@ class AWSSecurityAuditor(BaseAuditor):
         ``UnauthorizedOperation`` or ``AuthFailure``) is recorded as a partial
         error and the remaining regions are still audited.
         """
+        LOGGER.info(
+            "Auditing security groups (ports %s) in every region...",
+            ", ".join(str(spec.port) for spec in SENSITIVE_PORTS + DATABASE_PORTS),
+        )
+        yield from self._audit_regions(
+            "open-ports", "ec2", "EC2", self._audit_region_ports
+        )
+
+    def _audit_regions(
+        self,
+        check: str,
+        service: str,
+        label: str,
+        audit_region: Callable[[str, Any], list[Finding]],
+    ) -> Iterator[Finding]:
+        """Run ``audit_region(region, client)`` in parallel in every region.
+
+        A region that fails (for example ``UnauthorizedOperation`` or
+        ``AuthFailure``) is recorded as a partial error and the remaining
+        regions are still audited; if every region fails the check fails.
+        """
         if not self.regions:
             self.regions = self.resolve_regions()
         regions = self.regions
-        LOGGER.info(
-            "Auditing security groups (ports %s) in %d regions...",
-            ", ".join(str(spec.port) for spec in SENSITIVE_PORTS),
-            len(regions),
-        )
         # Clients are created in this thread; using them from several is safe.
-        clients = {region: self._client("ec2", region) for region in regions}
+        clients = {region: self._client(service, region) for region in regions}
         failed_regions = 0
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             futures = [
-                (region, executor.submit(self._audit_region_ports, region, client))
+                (region, executor.submit(audit_region, region, client))
                 for region, client in clients.items()
             ]
             for region, future in futures:
@@ -526,9 +556,179 @@ class AWSSecurityAuditor(BaseAuditor):
                     yield from future.result()
                 except (ClientError, BotoCoreError) as error:
                     failed_regions += 1
-                    self.handle_resource_error("open-ports", region, error)
+                    self.handle_resource_error(check, region, error)
         if regions and failed_regions == len(regions):
-            raise ResourceAccessError("No EC2 region could be audited.")
+            raise ResourceAccessError(f"No {label} region could be audited.")
+
+    def check_public_snapshots(self) -> Iterator[Finding]:
+        """Yield EBS, RDS and Aurora snapshots that anyone can restore.
+
+        Severity: CRITICAL. A public snapshot is a full copy of a disk or a
+        database that any AWS account in the world can restore and read.
+        Snapshots shared with specific accounts are not public and are not
+        reported.
+        """
+        LOGGER.info("Auditing public EBS and RDS snapshots in every region...")
+        parts: tuple[tuple[str, str, Callable[[str, Any], list[Finding]]], ...] = (
+            ("ec2", "EC2", self._audit_region_ebs_snapshots),
+            ("rds", "RDS", self._audit_region_rds_snapshots),
+        )
+        failures: list[str] = []
+        for service, label, audit_region in parts:
+            try:
+                yield from self._audit_regions(
+                    CHECK_SNAPSHOTS, service, label, audit_region
+                )
+            except ResourceAccessError as error:
+                # Its regions are already recorded as partial errors; the
+                # other service is still audited.
+                failures.append(str(error))
+        if len(failures) == len(parts):
+            raise ResourceAccessError(" ".join(failures))
+
+    def _audit_region_ebs_snapshots(self, region: str, ec2_client: Any) -> list[Finding]:
+        findings: list[Finding] = []
+        paginator = ec2_client.get_paginator("describe_snapshots")
+        # Only this account's snapshots that every account can restore.
+        pages = paginator.paginate(OwnerIds=["self"], RestorableByUserIds=["all"])
+        for page in pages:
+            for snapshot in page.get("Snapshots", []):
+                snapshot_id = str(snapshot["SnapshotId"])
+                findings.append(
+                    self._finding(
+                        "ebs-snapshot-public",
+                        f"{region}-{snapshot_id}",
+                        Severity.CRITICAL,
+                        "EC2",
+                        f"EBS snapshot: {snapshot_id} [{region}]",
+                        "The EBS snapshot is public: any AWS account can create "
+                        "a volume from it and read the whole disk.",
+                        "Make the snapshot private (Modify permissions > Private) "
+                        "and share it only with specific account ids if needed.",
+                    )
+                )
+        return findings
+
+    def _audit_region_rds_snapshots(self, region: str, rds_client: Any) -> list[Finding]:
+        findings: list[Finding] = []
+        kinds = (
+            (
+                "describe_db_snapshots",
+                "DBSnapshots",
+                "DBSnapshotIdentifier",
+                "describe_db_snapshot_attributes",
+                "DBSnapshotAttributesResult",
+                "RDS snapshot",
+            ),
+            (
+                "describe_db_cluster_snapshots",
+                "DBClusterSnapshots",
+                "DBClusterSnapshotIdentifier",
+                "describe_db_cluster_snapshot_attributes",
+                "DBClusterSnapshotAttributesResult",
+                "Aurora cluster snapshot",
+            ),
+        )
+        for list_op, list_key, id_key, attrs_op, attrs_key, label in kinds:
+            # Only manual snapshots can be shared, publicly or otherwise.
+            paginator = rds_client.get_paginator(list_op)
+            for page in paginator.paginate(SnapshotType="manual"):
+                for snapshot in page.get(list_key, []):
+                    identifier = str(snapshot[id_key])
+                    try:
+                        response = getattr(rds_client, attrs_op)(**{id_key: identifier})
+                    except (ClientError, BotoCoreError) as error:
+                        self.handle_resource_error(
+                            CHECK_SNAPSHOTS, f"{region}/{identifier}", error
+                        )
+                        continue
+                    if snapshot_is_public(response.get(attrs_key, {})):
+                        findings.append(
+                            self._finding(
+                                "rds-snapshot-public",
+                                f"{region}-{identifier}",
+                                Severity.CRITICAL,
+                                "RDS",
+                                f"{label}: {identifier} [{region}]",
+                                f"The {label} is public: any AWS account can "
+                                "restore it and read the whole database.",
+                                "Remove 'all' from the snapshot's restore "
+                                "permissions (Share snapshot > Private).",
+                            )
+                        )
+        return findings
+
+    def check_rds_public(self) -> Iterator[Finding]:
+        """Yield RDS instances marked as publicly accessible.
+
+        Severity matrix:
+
+        * ``PubliclyAccessible`` and a security group that opens the instance's
+          port to 0.0.0.0/0 or ::/0 -> CRITICAL: the database answers anyone.
+        * ``PubliclyAccessible`` otherwise -> HIGH: it has a public address and
+          is one security-group change away from being exposed.
+        """
+        LOGGER.info("Auditing publicly accessible RDS instances in every region...")
+        yield from self._audit_regions(
+            CHECK_RDS_PUBLIC, "rds", "RDS", self._audit_region_rds_instances
+        )
+
+    def _audit_region_rds_instances(self, region: str, rds_client: Any) -> list[Finding]:
+        findings: list[Finding] = []
+        paginator = rds_client.get_paginator("describe_db_instances")
+        for page in paginator.paginate():
+            for instance in page.get("DBInstances", []):
+                if not instance.get("PubliclyAccessible"):
+                    continue
+                identifier = str(instance["DBInstanceIdentifier"])
+                port = instance.get("Endpoint", {}).get("Port") or instance.get("DbInstancePort")
+                group_ids = [
+                    str(group["VpcSecurityGroupId"])
+                    for group in instance.get("VpcSecurityGroups", [])
+                    if group.get("Status", "active") == "active"
+                ]
+                try:
+                    open_to_world = self._groups_expose_port(region, group_ids, port)
+                except (ClientError, BotoCoreError) as error:
+                    # The instance is public either way: report it as HIGH and
+                    # record that its security groups could not be read.
+                    self.handle_resource_error(
+                        CHECK_RDS_PUBLIC, f"{region}/{identifier}", error
+                    )
+                    open_to_world = False
+                severity = Severity.CRITICAL if open_to_world else Severity.HIGH
+                detail = (
+                    f" and its security group opens port {port} to the whole Internet"
+                    if open_to_world
+                    else "; its security groups do not open its port to the whole "
+                    "Internet today, but it is one rule change away from it"
+                )
+                findings.append(
+                    self._finding(
+                        CHECK_RDS_PUBLIC,
+                        f"{region}-{identifier}",
+                        severity,
+                        "RDS",
+                        f"RDS instance: {identifier} [{region}]",
+                        f"The database instance is publicly accessible{detail}.",
+                        "Turn off Public access on the instance (Modify > "
+                        "Connectivity) and reach it from inside the VPC.",
+                    )
+                )
+        return findings
+
+    def _groups_expose_port(
+        self, region: str, group_ids: list[str], port: Any
+    ) -> bool:
+        if not group_ids or not isinstance(port, int):
+            return False
+        ec2_client = self._client("ec2", region)
+        response = ec2_client.describe_security_groups(GroupIds=group_ids)
+        return any(
+            rule_exposes_port(rule, port)
+            for group in response.get("SecurityGroups", [])
+            for rule in group.get("IpPermissions", [])
+        )
 
     def check_open_ssh(self) -> Iterator[Finding]:
         """Backward-compatible alias of :meth:`check_open_ports`."""
