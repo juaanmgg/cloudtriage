@@ -171,5 +171,35 @@
     ],
     "docs_url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.RDSSecurityGroups.html",
     "cis": null
+  },
+  "nsg-open-ssh": {
+    "title": "SSH (port 22) open to the internet in a network security group",
+    "impact": "Bots scan the whole internet for SSH and try leaked or weak passwords within minutes of a port opening. A single weak password on any machine behind this NSG gives an attacker a foothold in your network.",
+    "console_steps": [
+      "Open the network security group in the Azure portal and go to Inbound security rules.",
+      "Edit the rule that allows port 22 from Any or Internet: set the source to your office or VPN IP ranges, or delete it.",
+      "For administrator access, use Azure Bastion or just-in-time VM access instead of an open port."
+    ],
+    "cli": [
+      "az network nsg rule list --resource-group RESOURCE_GROUP --nsg-name NSG_NAME --output table",
+      "az network nsg rule update --resource-group RESOURCE_GROUP --nsg-name NSG_NAME --name RULE_NAME --source-address-prefixes YOUR_IP_RANGE"
+    ],
+    "docs_url": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+    "cis": "CIS Microsoft Azure Foundations 3.0.0 · 7.2"
+  },
+  "nsg-open-rdp": {
+    "title": "RDP (port 3389) open to the internet in a network security group",
+    "impact": "Bots scan the whole internet for RDP and try leaked or weak passwords within minutes of a port opening. A single weak password on any machine behind this NSG gives an attacker a foothold in your network.",
+    "console_steps": [
+      "Open the network security group in the Azure portal and go to Inbound security rules.",
+      "Edit the rule that allows port 3389 from Any or Internet: set the source to your office or VPN IP ranges, or delete it.",
+      "For administrator access, use Azure Bastion or just-in-time VM access instead of an open port."
+    ],
+    "cli": [
+      "az network nsg rule list --resource-group RESOURCE_GROUP --nsg-name NSG_NAME --output table",
+      "az network nsg rule update --resource-group RESOURCE_GROUP --nsg-name NSG_NAME --name RULE_NAME --source-address-prefixes YOUR_IP_RANGE"
+    ],
+    "docs_url": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+    "cis": "CIS Microsoft Azure Foundations 3.0.0 · 7.1"
   }
 }

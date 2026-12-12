@@ -6,6 +6,7 @@ role on each subscription is enough:
 * ``Microsoft.Resources/subscriptions/read`` (only when no subscription is given)
 * ``Microsoft.Storage/storageAccounts/read``
 * ``Microsoft.Storage/storageAccounts/blobServices/containers/read``
+* ``Microsoft.Network/networkSecurityGroups/read``
 """
 
 import logging
@@ -18,6 +19,7 @@ from typing import Any
 
 from azure.core.exceptions import AzureError, ClientAuthenticationError
 from azure.identity import DefaultAzureCredential
+from azure.mgmt.network import NetworkManagementClient
 from azure.mgmt.resource.subscriptions import SubscriptionClient
 from azure.mgmt.storage import StorageManagementClient
 
@@ -28,7 +30,7 @@ from cloudtriage.core.exceptions import (
     CSPMError,
     ResourceAccessError,
 )
-from cloudtriage.core.models import CloudProvider, Finding, Severity
+from cloudtriage.core.models import CloudProvider, Finding, SensitivePort, Severity
 
 LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +48,63 @@ SUBSCRIPTION_ID_PATTERN = re.compile(
 RESOURCE_GROUP_PATTERN = re.compile(r"/resourceGroups/([^/]+)", re.IGNORECASE)
 
 StorageClientFactory = Callable[[Any, str], Any]
+NetworkClientFactory = Callable[[Any, str], Any]
+
+CHECK_NSG = "nsg-open-ports"
+# Sources that mean "the whole Internet" in an NSG rule.
+INTERNET_SOURCES = frozenset({"*", "internet", "any", "0.0.0.0/0", "0.0.0.0", "::/0"})
+NSG_ADMIN_PORTS = (
+    SensitivePort(22, "nsg-open-ssh", "SSH"),
+    SensitivePort(3389, "nsg-open-rdp", "RDP"),
+)
+
+
+def port_in_ranges(port: int, ranges: Sequence[str]) -> bool:
+    """True if ``port`` is in NSG port ranges such as ``*``, ``22`` or ``20-25``."""
+    for value in ranges:
+        text = value.strip()
+        if text == "*":
+            return True
+        low, _, high = text.partition("-")
+        try:
+            if int(low) <= port <= int(high or low):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _rule_values(rule: Any, single: str, plural: str) -> list[str]:
+    values = [model_property(rule, single)] + list(model_property(rule, plural) or [])
+    return [str(value) for value in values if value]
+
+
+def nsg_exposes_port(rules: Sequence[Any], port: int) -> bool:
+    """True if the first inbound rule matching ``port`` from the Internet allows it.
+
+    NSG rules are evaluated by priority (lowest number first) and the first
+    match wins. Rules with a narrower source (an IP range, a service tag other
+    than ``Internet``, an application security group) neither expose the port
+    to the Internet nor block it for the Internet, so they are skipped. The
+    default rules only allow ``VirtualNetwork`` and ``AzureLoadBalancer``.
+    """
+    inbound = [
+        rule
+        for rule in rules
+        if (enum_text(model_property(rule, "direction")) or "").lower() == "inbound"
+    ]
+    for rule in sorted(inbound, key=lambda rule: model_property(rule, "priority") or 0):
+        protocol = (enum_text(model_property(rule, "protocol")) or "").lower()
+        if protocol not in ("tcp", "*"):
+            continue
+        ports = _rule_values(rule, "destination_port_range", "destination_port_ranges")
+        if not port_in_ranges(port, ports):
+            continue
+        sources = _rule_values(rule, "source_address_prefix", "source_address_prefixes")
+        if not any(source.lower() in INTERNET_SOURCES for source in sources):
+            continue
+        return (enum_text(model_property(rule, "access")) or "").lower() == "allow"
+    return False
 
 
 def parse_subscription_id(value: str) -> str:
@@ -97,8 +156,13 @@ def default_storage_client(credential: Any, subscription_id: str) -> Any:
     return StorageManagementClient(credential, subscription_id)
 
 
+def default_network_client(credential: Any, subscription_id: str) -> Any:
+    """Create the Network management client for a subscription."""
+    return NetworkManagementClient(credential, subscription_id)
+
+
 class AzureSecurityAuditor(BaseAuditor):
-    """Audit anonymous public access of Azure Storage accounts and containers."""
+    """Audit Azure Storage public access and NSGs open to the Internet."""
 
     provider = CloudProvider.AZURE
 
@@ -108,6 +172,7 @@ class AzureSecurityAuditor(BaseAuditor):
         credential: Any | None = None,
         storage_client_factory: StorageClientFactory | None = None,
         subscription_client: Any | None = None,
+        network_client_factory: NetworkClientFactory | None = None,
     ) -> None:
         """Create the auditor.
 
@@ -126,10 +191,12 @@ class AzureSecurityAuditor(BaseAuditor):
         self.subscription_ids: list[str] = []
         self._storage_client_factory = storage_client_factory or default_storage_client
         self._subscription_client = subscription_client
+        self._network_client_factory = network_client_factory or default_network_client
 
     def audit(self) -> Iterator[Finding]:
-        """Yield findings for public storage accounts and containers."""
+        """Yield findings for public storage and NSGs open to the Internet."""
         yield from self.run_check(CHECK_STORAGE, self.check_storage_public_access)
+        yield from self.run_check(CHECK_NSG, self.check_nsg_open_ports)
 
     def translate_error(self, error: Exception) -> CSPMError | None:
         """Map Azure SDK exceptions to domain exceptions."""
@@ -194,7 +261,8 @@ class AzureSecurityAuditor(BaseAuditor):
         ``FileStorage`` accounts have no blob service: containers are not listed.
         The static website container ``$web`` is always public and is out of scope.
         """
-        self.subscription_ids = self.resolve_subscriptions()
+        if not self.subscription_ids:
+            self.subscription_ids = self.resolve_subscriptions()
         failed = 0
         for subscription_id in self.subscription_ids:
             LOGGER.info("Auditing storage accounts in %s...", subscription_id)
@@ -207,6 +275,67 @@ class AzureSecurityAuditor(BaseAuditor):
                 )
         if failed == len(self.subscription_ids):
             raise ResourceAccessError("No subscription could be audited.")
+
+    def check_nsg_open_ports(self) -> Iterator[Finding]:
+        """Yield network security groups that let the Internet reach SSH or RDP.
+
+        Severity: CRITICAL, the same as an AWS security group with SSH/RDP open
+        to 0.0.0.0/0: admin ports reachable from the Internet are brute-forced
+        within minutes. A higher-priority Deny rule for the Internet cancels the
+        exposure (see :func:`nsg_exposes_port`). Like in AWS, an NSG is reported
+        even if it is not attached to a subnet or interface yet.
+        """
+        if not self.subscription_ids:
+            self.subscription_ids = self.resolve_subscriptions()
+        failed = 0
+        for subscription_id in self.subscription_ids:
+            LOGGER.info("Auditing network security groups in %s...", subscription_id)
+            try:
+                client = self._network_client_factory(self.credential, subscription_id)
+                groups = list(client.network_security_groups.list_all())
+            except (AzureError, ResourceAccessError) as error:
+                failed += 1
+                self.handle_resource_error(
+                    CHECK_NSG, f"subscription/{subscription_id}", error
+                )
+                continue
+            for group in groups:
+                try:
+                    findings = list(self._nsg_findings(subscription_id, group))
+                except ResourceAccessError as error:
+                    self.handle_resource_error(
+                        CHECK_NSG, f"{subscription_id}/{group.name}", error
+                    )
+                    continue
+                yield from findings
+        if failed == len(self.subscription_ids):
+            raise ResourceAccessError("No subscription could be audited.")
+
+    def _nsg_findings(self, subscription_id: str, group: Any) -> Iterator[Finding]:
+        name = str(group.name)
+        resource_group = resource_group_from_id(str(group.id))
+        rules = list(model_property(group, "security_rules") or [])
+        for spec in NSG_ADMIN_PORTS:
+            port, check_id, label = spec.port, spec.check_id, spec.label
+            if not nsg_exposes_port(rules, port):
+                continue
+            yield Finding(
+                id=f"azure-{check_id}-{subscription_id}-{resource_group}-{name}",
+                provider=CloudProvider.AZURE,
+                service="Azure Network",
+                resource=(
+                    f"Network security group: {resource_group}/{name} "
+                    f"(subscription {subscription_id})"
+                ),
+                severity=Severity.CRITICAL,
+                description=f"Port {port} ({label}) is open to the whole Internet.",
+                timestamp=datetime.now(UTC),
+                remediation=(
+                    f"Restrict the inbound rule for port {port} to known "
+                    "administration networks, or use Azure Bastion or just-in-time access."
+                ),
+                check_id=check_id,
+            )
 
     def _audit_subscription(self, subscription_id: str) -> Iterator[Finding]:
         client = self._storage_client_factory(self.credential, subscription_id)

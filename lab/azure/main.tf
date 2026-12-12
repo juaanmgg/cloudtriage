@@ -70,6 +70,70 @@ resource "azurerm_storage_container" "private" {
   container_access_type = "private"
 }
 
+# --- nsg-open-ssh / nsg-open-rdp -----------------------------------------------
+
+resource "azurerm_network_security_group" "open_admin" {
+  name                = "cloudtriage-lab-open-admin"
+  location            = azurerm_resource_group.lab.location
+  resource_group_name = azurerm_resource_group.lab.name
+
+  security_rule {
+    name                       = "ssh-from-internet"
+    priority                   = 100
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "22"
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "rdp-from-anywhere"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "*"
+    source_port_range          = "*"
+    destination_port_range     = "3389"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
+}
+
+# SSH allowed from anywhere, but a higher-priority Deny for the Internet wins:
+# must not be flagged.
+resource "azurerm_network_security_group" "denied_admin" {
+  name                = "cloudtriage-lab-denied-admin"
+  location            = azurerm_resource_group.lab.location
+  resource_group_name = azurerm_resource_group.lab.name
+
+  security_rule {
+    name                       = "deny-ssh-from-internet"
+    priority                   = 100
+    direction                  = "Inbound"
+    access                     = "Deny"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "22"
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "allow-ssh-from-anywhere"
+    priority                   = 200
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "22"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
+}
+
 # --- What cloudtriage must report ----------------------------------------------
 
 output "expected_findings" {
@@ -77,6 +141,8 @@ output "expected_findings" {
   value = [
     "azure-account-public-${local.subscription_id}-${azurerm_storage_account.public.name}",
     "azure-container-public-${local.subscription_id}-${azurerm_storage_account.public.name}-${azurerm_storage_container.public.name}",
+    "azure-nsg-open-ssh-${local.subscription_id}-${azurerm_resource_group.lab.name}-${azurerm_network_security_group.open_admin.name}",
+    "azure-nsg-open-rdp-${local.subscription_id}-${azurerm_resource_group.lab.name}-${azurerm_network_security_group.open_admin.name}",
   ]
 }
 
@@ -85,5 +151,7 @@ output "lab_resources" {
   value = [
     azurerm_storage_account.public.name,
     azurerm_storage_account.private.name,
+    azurerm_network_security_group.open_admin.name,
+    azurerm_network_security_group.denied_admin.name,
   ]
 }
