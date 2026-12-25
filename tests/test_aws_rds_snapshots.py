@@ -284,6 +284,22 @@ def test_unreadable_security_groups_still_report_high(fake_session):
         ("aws-rds-public-eu-west-1-prod-db", "HIGH")
     ]
     assert [e.resource for e in auditor.errors] == ["eu-west-1/prod-db"]
+    # No se afirma nada sobre unos grupos que no se han podido leer.
+    assert "could not be checked" in findings[0].description
+    assert "do not open" not in findings[0].description
+
+
+def test_unknown_port_does_not_claim_the_port_is_closed(fake_session):
+    """Una instancia que se está creando todavía no tiene Endpoint."""
+    creating = instance("prod-db")
+    creating.pop("Endpoint", None)
+    creating.pop("DbInstancePort", None)
+    auditor = setup_rds(fake_session, [creating])
+
+    [finding] = list(auditor.check_rds_public())
+
+    assert finding.severity.value == "HIGH"
+    assert "could not be checked" in finding.description
 
 
 def test_rds_denied_in_every_region_fails_the_check(fake_session):

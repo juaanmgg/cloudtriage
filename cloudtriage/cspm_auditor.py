@@ -666,7 +666,9 @@ class AWSSecurityAuditor(BaseAuditor):
         * ``PubliclyAccessible`` and a security group that opens the instance's
           port to 0.0.0.0/0 or ::/0 -> CRITICAL: the database answers anyone.
         * ``PubliclyAccessible`` otherwise -> HIGH: it has a public address and
-          is one security-group change away from being exposed.
+          is one security-group change away from being exposed. Also HIGH when
+          the security groups or the port are unknown: the description says so
+          instead of claiming that the port is closed.
         """
         LOGGER.info("Auditing publicly accessible RDS instances in every region...")
         yield from self._audit_regions(
@@ -687,6 +689,7 @@ class AWSSecurityAuditor(BaseAuditor):
                     for group in instance.get("VpcSecurityGroups", [])
                     if group.get("Status", "active") == "active"
                 ]
+                open_to_world: bool | None
                 try:
                     open_to_world = self._groups_expose_port(region, group_ids, port)
                 except (ClientError, BotoCoreError) as error:
@@ -695,14 +698,23 @@ class AWSSecurityAuditor(BaseAuditor):
                     self.handle_resource_error(
                         CHECK_RDS_PUBLIC, f"{region}/{identifier}", error
                     )
-                    open_to_world = False
+                    open_to_world = None
                 severity = Severity.CRITICAL if open_to_world else Severity.HIGH
-                detail = (
-                    f" and its security group opens port {port} to the whole Internet"
-                    if open_to_world
-                    else "; its security groups do not open its port to the whole "
-                    "Internet today, but it is one rule change away from it"
-                )
+                if open_to_world:
+                    detail = (
+                        f" and its security group opens port {port} to the whole "
+                        "Internet"
+                    )
+                elif open_to_world is None:
+                    detail = (
+                        "; whether its security groups open its port to the whole "
+                        "Internet could not be checked"
+                    )
+                else:
+                    detail = (
+                        "; its security groups do not open its port to the whole "
+                        "Internet today, but it is one rule change away from it"
+                    )
                 findings.append(
                     self._finding(
                         CHECK_RDS_PUBLIC,
@@ -719,9 +731,12 @@ class AWSSecurityAuditor(BaseAuditor):
 
     def _groups_expose_port(
         self, region: str, group_ids: list[str], port: Any
-    ) -> bool:
-        if not group_ids or not isinstance(port, int):
+    ) -> bool | None:
+        """True if a group opens ``port`` to the internet; None if unknown."""
+        if not group_ids:
             return False
+        if not isinstance(port, int):
+            return None
         ec2_client = self._client("ec2", region)
         response = ec2_client.describe_security_groups(GroupIds=group_ids)
         return any(
