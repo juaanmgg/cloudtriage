@@ -205,7 +205,7 @@ To set up the role:
 
 ```bash
 pip install -r requirements-dev.txt
-python -m scripts.verify   # ruff, mypy, pytest with coverage and pip-audit, as in CI
+python -m scripts.verify   # every check CI runs; needs gitleaks on the PATH
 ```
 
 Tests never reach a real cloud (mocks, `Stubber` and `moto`). Before a release, the

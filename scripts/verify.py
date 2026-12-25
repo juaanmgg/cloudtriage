@@ -5,12 +5,14 @@ Usage::
     python -m scripts.verify
 
 Every step runs even if an earlier one fails, so one run shows everything that
-is wrong. The exit code is 1 if any step failed. Tools are started as modules of
-the current interpreter, so it works the same on Linux and Windows.
+is wrong. The exit code is 1 if any step failed. Python tools are started as
+modules of the current interpreter, so it works the same on Linux and Windows.
+gitleaks is a separate program that must be on the PATH: without it, it fails.
 
 Changed lines are compared with ``origin/main``: run ``git fetch origin`` first.
 """
 
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -23,10 +25,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """One check: a module of the current interpreter and its arguments."""
+    """One check: a Python module (or a separate program) and its arguments."""
 
     name: str
     arguments: tuple[str, ...]
+    python_module: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +56,8 @@ AUDIT_EXCEPTIONS: tuple[AuditException, ...] = (
     ),
 )
 
+GITLEAKS = ("gitleaks", "git", "--no-banner", "--redact", "--verbose")
+
 STEPS: tuple[Step, ...] = (
     Step("ruff", ("ruff", "check", ".")),
     Step("mypy", ("mypy", ".")),
@@ -78,6 +83,11 @@ STEPS: tuple[Step, ...] = (
             "--fail-under=90",
         ),
     ),
+    # The product only: scripts/ are development tools that start other programs.
+    Step("bandit", ("bandit", "--quiet", "--recursive", "cloudtriage", "main.py")),
+    # Every commit, and what is staged for the next one.
+    Step("secrets in history", (*GITLEAKS, "."), python_module=False),
+    Step("secrets in staged changes", (*GITLEAKS, "--staged", "."), python_module=False),
 )
 
 
@@ -91,7 +101,15 @@ def audit_step(exceptions: Sequence[AuditException]) -> Step:
 
 def run_step(step: Step) -> bool:
     """Run one step from the project root, showing its output."""
-    command = [sys.executable, "-m", *step.arguments]
+    if step.python_module:
+        command = [sys.executable, "-m", *step.arguments]
+    else:
+        program, *arguments = step.arguments
+        path = shutil.which(program)
+        if path is None:
+            print(f"{program} is not installed or not on the PATH: see CLAUDE.md")
+            return False
+        command = [path, *arguments]
     return subprocess.run(command, cwd=PROJECT_ROOT, check=False).returncode == 0
 
 

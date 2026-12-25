@@ -8,7 +8,16 @@ import pytest
 from scripts import verify
 
 LAST_DAY = date(2027, 1, 31)
-STEP_NAMES = ["ruff", "mypy", "pytest", "changed lines", "pip-audit"]
+STEP_NAMES = [
+    "ruff",
+    "mypy",
+    "pytest",
+    "changed lines",
+    "bandit",
+    "secrets in history",
+    "secrets in staged changes",
+    "pip-audit",
+]
 EXCEPTION = verify.AuditException("CVE-0000-0001", "not used", LAST_DAY)
 
 
@@ -72,6 +81,27 @@ def test_run_step_uses_this_interpreter_from_the_project_root(monkeypatch, code,
 
     assert verify.run_step(verify.Step("ruff", ("ruff", "check", "."))) is expected
     assert calls == [([sys.executable, "-m", "ruff", "check", "."], verify.PROJECT_ROOT)]
+
+
+def test_run_step_starts_a_separate_program(monkeypatch):
+    calls = []
+
+    def fake_run(command, cwd, check):
+        calls.append(command)
+        return verify.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(verify.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    assert verify.run_step(verify.Step("secrets", ("gitleaks", "git"), python_module=False))
+    assert calls == [["/bin/gitleaks", "git"]]
+
+
+def test_a_missing_program_fails_instead_of_being_skipped(monkeypatch, capsys):
+    monkeypatch.setattr(verify.shutil, "which", lambda name: None)
+
+    assert not verify.run_step(verify.Step("secrets", ("gitleaks",), python_module=False))
+    assert "gitleaks is not installed" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("failed", "code", "text"), [([], 0, "PASS"), (["mypy"], 1, "FAIL: mypy")])

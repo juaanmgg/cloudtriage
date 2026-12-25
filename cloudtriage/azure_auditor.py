@@ -52,7 +52,11 @@ NetworkClientFactory = Callable[[Any, str], Any]
 
 CHECK_NSG = "nsg-open-ports"
 # Sources that mean "the whole Internet" in an NSG rule.
-INTERNET_SOURCES = frozenset({"*", "internet", "any", "0.0.0.0/0", "0.0.0.0", "::/0"})
+# Bandit takes "0.0.0.0" for a server listening on every interface (B104); here
+# it is only compared with the rules being audited.
+INTERNET_SOURCES = frozenset(
+    {"*", "internet", "any", "0.0.0.0/0", "0.0.0.0", "::/0"}  # nosec B104
+)
 NSG_ADMIN_PORTS = (
     SensitivePort(22, "nsg-open-ssh", "SSH"),
     SensitivePort(3389, "nsg-open-rdp", "RDP"),
