@@ -42,15 +42,10 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Ruff
-        run: ruff check .
-
-      - name: Mypy
-        run: mypy .
-
+      # El mismo comando que en local: ruff, mypy, pytest y pip-audit.
       # Sin credenciales: los tests usan mocks, Stubber y moto.
-      - name: Pytest
-        run: pytest --cov=. --cov-report=term-missing --cov-fail-under=85
+      - name: Verify
+        run: python -m scripts.verify
 
   package:
     name: Paquete (build e instalación)

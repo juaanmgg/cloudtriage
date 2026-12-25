@@ -9,6 +9,7 @@ Roadmap en `docs/roadmap.md`; decisiones tomadas (con su porqué) en `docs/decis
 
 ```bash
 pip install -r requirements-dev.txt      # incluye las dependencias de ejecución
+python -m scripts.verify                  # todo lo que exige el CI: ruff, mypy, pytest y pip-audit
 ruff check .                              # lint (target py311)
 mypy .                                    # strict; excluye tests/
 pytest --cov=. --cov-fail-under=85        # el CI exige ≥85 % de cobertura
@@ -21,8 +22,10 @@ python -m scripts.lab_check REPORTE.json lab/aws/outputs.json   # compara una au
 El código vive en el paquete `cloudtriage/` (`cli.py`, `cspm_auditor.py`, `azure_auditor.py`,
 `core/`, `reporters/`). `main.py` en la raíz es solo un atajo para ejecutar desde un clon.
 
-Antes de dar una tarea por terminada, los tres comandos (ruff, mypy y pytest) deben pasar.
-Es lo mismo que comprueba `.github/workflows/ci.yml` en Python 3.11 y 3.12.
+Antes de dar una tarea por terminada, `python -m scripts.verify` debe terminar en `PASS`.
+Es el mismo comando que ejecuta `.github/workflows/ci.yml` en Python 3.11 y 3.12. Una comprobación
+nueva se añade a ese script, no al workflow. Un aviso de `pip-audit` sin arreglo se acepta solo con el
+sí de Juan, en `AUDIT_EXCEPTIONS`, con motivo y fecha de caducidad.
 
 ## Documentación
 `README.md` está en inglés y es también la página de PyPI (por eso sus enlaces son absolutos).
@@ -43,7 +46,7 @@ Cualquier cambio de checks, flags o permisos va en él. No hay versión en espa�
   cambio de formato o de CLI): propón las opciones con una recomendación y espera respuesta.
   Una tarea pequeña (bug, texto, test) va directa.
 - **Pregunta en vez de suponer** cuando dudes de una severidad, un falso positivo o un cambio incompatible.
-- **Definición de hecho:** ruff, mypy y pytest en verde; CHANGELOG actualizado si el cambio
+- **Definición de hecho:** `python -m scripts.verify` en verde; CHANGELOG actualizado si el cambio
   es visible para el usuario; README actualizado si cambian checks, flags o permisos; PR abierto
   con resumen en español; y `CLAUDE.md`, una skill o `docs/decisions.md` actualizados si
   aprendiste algo o te corrigieron. Si hay que repetirle algo a Claude dos veces, falta una línea en algún fichero.
