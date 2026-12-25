@@ -50,8 +50,9 @@ the lab is reported missing, run the audit again later.
 ## Cost
 
 Almost everything is free (security groups, buckets, IAM users, storage accounts with no
-data). Destroyed the same day, a run costs a few cents. New checks will add a few paid
-resources (an RDS instance, a `t4g.nano` EC2 instance); the total stays under 1 € per run.
+data). The paid parts are the smallest RDS instance (`db.t4g.micro`, about 0.02 € per hour)
+and its two small snapshots. Destroyed the same day, a run costs well under 1 €. Creating
+and deleting the RDS instance takes about 10 minutes each way.
 
 ## Adding a check
 

@@ -8,6 +8,14 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- New checks `ebs-snapshot-public` and `rds-snapshot-public` (CRITICAL): an
+  EBS, RDS or Aurora snapshot that any AWS account can restore, in every
+  enabled region. Snapshots shared with specific accounts are not reported.
+- New check `rds-public`: a publicly accessible RDS instance is CRITICAL when
+  one of its security groups opens its port to the internet, HIGH otherwise.
+- New read-only calls, all in `SecurityAudit`: `ec2:DescribeSnapshots`,
+  `rds:DescribeDBInstances`, `rds:DescribeDBSnapshots`,
+  `rds:DescribeDBClusterSnapshots` and their `...Attributes` calls.
 - New Azure checks `nsg-open-ssh` and `nsg-open-rdp` (CRITICAL): a network
   security group lets the internet (`*`, `Internet`, `0.0.0.0/0`) reach port 22
   or 3389. Rules are evaluated by priority, so a higher-priority Deny for the

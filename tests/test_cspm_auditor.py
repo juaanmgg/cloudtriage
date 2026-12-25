@@ -89,6 +89,8 @@ def test_clean_account_returns_no_findings_nor_errors(fake_session):
         "open-ports",
         "public-s3",
         "cloudtrail-disabled",
+        "public-snapshots",
+        "rds-public",
     ]
     assert auditor.all_checks_failed is False
 
@@ -123,6 +125,7 @@ def test_every_check_failing_is_reported(fake_session):
     iam.generate_credential_report.side_effect = denied
     fake_session.client("ec2", "us-east-1").get_paginator.side_effect = denied
     fake_session.client("s3", "us-east-1").get_paginator.side_effect = denied
+    fake_session.client("rds", "us-east-1").get_paginator.side_effect = denied
     fake_session.client("cloudtrail", "us-east-1").describe_trails.side_effect = denied
     fake_session.client("s3control", "us-east-1").get_public_access_block.side_effect = (
         client_error("NoSuchPublicAccessBlockConfiguration")
