@@ -167,7 +167,7 @@ def to_asg(*names):
         (to("10.0.0.0/24"), to("fd00::4"), True),
         (to("::/0"), {}, True),
         (to("Storage"), {}, True),
-        # Un destino de entrada es una IP privada: la etiqueta Internet no la incluye.
+        # El destino suele ser una IP privada: la etiqueta Internet no la incluye.
         (to("Internet"), {}, True),
         (to("10.0.0.0/24"), to("10.0.0.4"), False),
         (to("10.0.0.4", "10.0.1.0/24"), to("10.0.1.7", "10.0.0.4/32"), False),
