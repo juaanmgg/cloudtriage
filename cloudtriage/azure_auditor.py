@@ -11,11 +11,13 @@ role on each subscription is enough:
 
 import logging
 import re
+from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
-from ipaddress import IPv4Network, IPv6Network, ip_network
+from ipaddress import ip_network
 from typing import Any
 
 from azure.core.exceptions import AzureError, ClientAuthenticationError
@@ -60,10 +62,12 @@ INTERNET_SOURCES = frozenset(
 )
 # Microsoft documents 0.0.0.0/0 in an NSG rule as "all IP addresses".
 ALL_ADDRESSES = frozenset({"*", "any", "0.0.0.0/0"})
-# Inbound rules are applied after Azure translates the public address to the
-# private one, so every destination belongs to the virtual network.
-ALL_DESTINATIONS = ALL_ADDRESSES | {"virtualnetwork"}
-ALL_PORTS = frozenset(range(1, 65536))
+ALL_PORTS = (1, 65535)
+# As a destination, the VirtualNetwork tag covers private addresses. It does not
+# cover the public address of a load balancer with Floating IP, which reaches the
+# NSG untranslated.
+VIRTUAL_NETWORK = "virtualnetwork"
+PRIVATE_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
 NSG_ADMIN_PORTS = (
     SensitivePort(22, "nsg-open-ssh", "SSH"),
     SensitivePort(3389, "nsg-open-rdp", "RDP"),
@@ -90,77 +94,135 @@ def _rule_values(rule: Any, single: str, plural: str) -> list[str]:
     return [str(value) for value in values if value]
 
 
-def _source_ports(rule: Any) -> set[int]:
-    """Source ports of a rule, without port 0, which no client uses."""
-    ports: set[int] = set()
+@dataclass(frozen=True, slots=True)
+class _InboundRule:
+    """What an NSG rule matches, parsed once so that rules are cheap to compare.
+
+    ``source_ports`` and ``addresses`` are sorted, disjoint ``(first, last)``
+    ranges. ``names`` holds the destination service tags and ``groups`` the ids
+    of the destination application security groups.
+    """
+
+    sources: frozenset[str]
+    source_ports: list[tuple[int, int]]
+    any_destination: bool
+    addresses: list[tuple[int, int]]
+    names: frozenset[str]
+    groups: frozenset[str]
+
+    @classmethod
+    def parse(cls, rule: Any, *, allow: bool) -> "_InboundRule":
+        """Parse a rule. Missing or unreadable data widens an Allow, never a Deny."""
+        ports, unreadable = _source_ports(rule)
+        prefixes = {
+            value.strip().lower()
+            for value in _rule_values(
+                rule, "destination_address_prefix", "destination_address_prefixes"
+            )
+        }
+        groups = {
+            str(model_property(group, "id") or "").lower()
+            for group in model_property(rule, "destination_application_security_groups")
+            or []
+        }
+        addresses, names = [], set()
+        for prefix in prefixes:
+            try:
+                addresses.append(_address_range(prefix))
+            except ValueError:  # A service tag, or "*".
+                names.add(prefix)
+        if VIRTUAL_NETWORK in names:
+            addresses += [_address_range(prefix) for prefix in PRIVATE_NETWORKS]
+        return cls(
+            sources=_internet_sources(rule),
+            source_ports=(
+                [ALL_PORTS] if allow and (unreadable or not ports) else _merge(ports)
+            ),
+            any_destination=bool(prefixes & ALL_ADDRESSES)
+            or (allow and not prefixes and not groups),
+            addresses=_merge(addresses),
+            names=frozenset(names),
+            groups=frozenset(groups if allow else groups - {""}),
+        )
+
+    def covers(self, allow: "_InboundRule") -> bool:
+        """True if this Deny alone blocks all the Internet traffic of ``allow``."""
+        return (
+            (
+                bool(self.sources & (ALL_ADDRESSES | {"internet"}))
+                or allow.sources <= self.sources
+            )
+            and self._covers_destinations(allow)
+            and _contains(self.source_ports, allow.source_ports)
+        )
+
+    def _covers_destinations(self, allow: "_InboundRule") -> bool:
+        if self.any_destination or allow.any_destination:
+            return self.any_destination
+        return (
+            allow.names <= self.names
+            # The members of an application security group are in the network.
+            and (VIRTUAL_NETWORK in self.names or allow.groups <= self.groups)
+            and _contains(self.addresses, allow.addresses)
+        )
+
+
+def _source_ports(rule: Any) -> tuple[list[tuple[int, int]], bool]:
+    """Source port ranges of a rule, and whether any of them was unreadable.
+
+    Port 0 is left out because no client uses it.
+    """
+    ranges, unreadable = [], False
     for value in _rule_values(rule, "source_port_range", "source_port_ranges"):
-        low, _, high = ("1-65535" if value.strip() == "*" else value).partition("-")
-        try:
-            ports.update(range(max(int(low), 1), int(high or low) + 1))
-        except ValueError:
+        if value.strip() == "*":
+            ranges.append(ALL_PORTS)
             continue
-    return ports
+        low, _, high = value.partition("-")
+        try:
+            first, last = max(int(low), 1), int(high or low)
+        except ValueError:
+            unreadable = True
+            continue
+        if first <= last:
+            ranges.append((first, last))
+        else:
+            unreadable = True
+    return ranges, unreadable
 
 
-def _covers_source(deny: Any, allow: Any) -> bool:
-    """True if ``deny`` blocks every Internet address that ``allow`` lets in."""
-    denied = _internet_sources(deny)
-    if denied & (ALL_ADDRESSES | {"internet"}):
-        return True
-    return "::/0" in denied and _internet_sources(allow) == {"::/0"}
-
-
-def _covers_prefix(denied: str, allowed: str) -> bool:
-    if denied == allowed:
-        return True
-    try:
-        inner, outer = ip_network(allowed, strict=False), ip_network(denied, strict=False)
-    except ValueError:  # A service tag, or "*".
-        return False
-    if isinstance(inner, IPv4Network) and isinstance(outer, IPv4Network):
-        return inner.subnet_of(outer)
-    if isinstance(inner, IPv6Network) and isinstance(outer, IPv6Network):
-        return inner.subnet_of(outer)
-    return False
-
-
-def _covers_destination(deny: Any, allow: Any) -> bool:
-    """True if ``deny`` blocks every destination that ``allow`` opens."""
-    denied, denied_groups = _destinations(deny)
-    if denied & ALL_DESTINATIONS:
-        return True
-    allowed, allowed_groups = _destinations(allow)
-    if not allowed and not allowed_groups:
-        return False
-    return allowed_groups <= denied_groups and all(
-        any(_covers_prefix(outer, inner) for outer in denied) for inner in allowed
-    )
-
-
-def _destinations(rule: Any) -> tuple[set[str], set[str]]:
-    """Destination prefixes and application security group ids of a rule."""
-    prefixes = _rule_values(
-        rule, "destination_address_prefix", "destination_address_prefixes"
-    )
-    groups = model_property(rule, "destination_application_security_groups") or []
+def _address_range(prefix: str) -> tuple[int, int]:
+    """First and last address of a prefix; IPv6 goes after IPv4 with a gap."""
+    network = ip_network(prefix, strict=False)
+    offset = 0 if network.version == 4 else 2**33
     return (
-        {prefix.strip().lower() for prefix in prefixes},
-        {str(model_property(group, "id")).lower() for group in groups},
+        int(network.network_address) + offset,
+        int(network.broadcast_address) + offset,
     )
 
 
-def _internet_sources(rule: Any) -> set[str]:
+def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Sort the ranges and join those that overlap or touch."""
+    merged: list[tuple[int, int]] = []
+    for first, last in sorted(ranges):
+        if merged and first <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+        else:
+            merged.append((first, last))
+    return merged
+
+
+def _contains(outer: list[tuple[int, int]], inner: list[tuple[int, int]]) -> bool:
+    """True if every ``inner`` range is inside one of the merged ``outer`` ranges."""
+    for first, last in inner:
+        index = bisect_right(outer, first, key=lambda item: item[0]) - 1
+        if index < 0 or last > outer[index][1]:
+            return False
+    return True
+
+
+def _internet_sources(rule: Any) -> frozenset[str]:
     sources = _rule_values(rule, "source_address_prefix", "source_address_prefixes")
-    return {source.strip().lower() for source in sources} & INTERNET_SOURCES
-
-
-def _covers(deny: Any, allow: Any) -> bool:
-    """True if ``deny`` alone blocks all the Internet traffic ``allow`` lets in."""
-    return (
-        _covers_source(deny, allow)
-        and _covers_destination(deny, allow)
-        and (_source_ports(allow) or ALL_PORTS) <= _source_ports(deny)
-    )
+    return INTERNET_SOURCES & {source.strip().lower() for source in sources}
 
 
 def nsg_exposes_port(rules: Sequence[Any], port: int) -> bool:
@@ -178,7 +240,7 @@ def nsg_exposes_port(rules: Sequence[Any], port: int) -> bool:
     the Internet. The default rules only allow ``VirtualNetwork`` and
     ``AzureLoadBalancer``.
     """
-    denies: list[Any] = []
+    denies: list[_InboundRule] = []
     for rule in sorted(rules, key=lambda rule: model_property(rule, "priority") or 0):
         if (enum_text(model_property(rule, "direction")) or "").lower() != "inbound":
             continue
@@ -188,10 +250,13 @@ def nsg_exposes_port(rules: Sequence[Any], port: int) -> bool:
         ports = _rule_values(rule, "destination_port_range", "destination_port_ranges")
         if not port_in_ranges(port, ports) or not _internet_sources(rule):
             continue
-        if (enum_text(model_property(rule, "access")) or "").lower() != "allow":
-            denies.append(rule)
-        elif not any(_covers(deny, rule) for deny in denies):
-            return True
+        access = (enum_text(model_property(rule, "access")) or "").lower()
+        if access == "deny":
+            denies.append(_InboundRule.parse(rule, allow=False))
+        elif access == "allow":
+            allow = _InboundRule.parse(rule, allow=True)
+            if not any(deny.covers(allow) for deny in denies):
+                return True
     return False
 
 
@@ -369,9 +434,10 @@ class AzureSecurityAuditor(BaseAuditor):
 
         Severity: CRITICAL, the same as an AWS security group with SSH/RDP open
         to 0.0.0.0/0: admin ports reachable from the Internet are brute-forced
-        within minutes. A higher-priority Deny rule that covers everything the
-        Allow opens cancels the exposure (see :func:`nsg_exposes_port`). Like in AWS, an NSG is reported
-        even if it is not attached to a subnet or interface yet.
+        within minutes. A higher-priority Deny rule cancels the exposure if it
+        covers everything the Allow opens (see :func:`nsg_exposes_port`). Like in
+        AWS, an NSG is reported even if it is not attached to a subnet or
+        interface yet.
         """
         if not self.subscription_ids:
             self.subscription_ids = self.resolve_subscriptions()

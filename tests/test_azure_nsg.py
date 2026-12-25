@@ -1,5 +1,6 @@
 """Tests del check nsg-open-ports: NSG de Azure con SSH o RDP abiertos a Internet."""
 
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -150,7 +151,9 @@ def from_ports(*ranges):
 
 
 def to_asg(*names):
-    groups = [{"id": f"/x/applicationSecurityGroups/{name}"} for name in names]
+    groups = [
+        {"id": f"/x/applicationSecurityGroups/{name}"} if name else {} for name in names
+    ]
     return {"destinationAddressPrefix": None, "destinationApplicationSecurityGroups": groups}
 
 
@@ -172,8 +175,15 @@ def to_asg(*names):
         (to("0.0.0.0/0"), to("10.0.0.4"), False),
         (to("Storage"), to("storage"), False),
         ({}, to("10.0.0.4"), False),
-        # Todo destino de entrada está en la red virtual.
-        (to("VirtualNetwork"), {}, False),
+        (to("10.0.0.0/25", "10.0.0.128/25"), to("10.0.0.0/24"), False),
+        # VirtualNetwork cubre las IP privadas, pero no la IP pública de un
+        # balanceador con Floating IP, que llega a la NSG sin traducir.
+        (to("VirtualNetwork"), {}, True),
+        (to("VirtualNetwork"), to("20.1.2.3"), True),
+        (to("VirtualNetwork"), to("10.0.0.4", "192.168.1.0/24"), False),
+        (to("VirtualNetwork"), to("VirtualNetwork"), False),
+        (to("VirtualNetwork"), to_asg("web"), False),
+        (to("10.0.0.0/8"), to("VirtualNetwork"), True),
         # Grupos de seguridad de aplicaciones.
         (to_asg("web"), {}, True),
         (to_asg("web"), to_asg("web", "db"), True),
@@ -191,6 +201,7 @@ def to_asg(*names):
         ({"sourceAddressPrefix": "::/0"}, {"sourceAddressPrefix": "::/0"}, False),
         ({"sourceAddressPrefix": "0.0.0.0"}, {}, True),
         ({"sourceAddressPrefix": "0.0.0.0/0"}, {}, False),
+        ({"sourceAddressPrefix": "0.0.0.0"}, {"sourceAddressPrefix": "0.0.0.0"}, False),
         # Un Deny al que le falta un dato no cubre nada.
         ({"destinationAddressPrefix": None}, {}, True),
         ({"sourcePortRange": None}, {}, True),
@@ -201,6 +212,10 @@ def to_asg(*names):
         # Un puerto ilegible no cubre nada ni detiene la auditoría.
         (from_ports("x"), {}, True),
         ({}, from_ports("x"), False),
+        (from_ports("80"), from_ports("x", "80"), True),
+        (from_ports("80"), from_ports("90-80"), True),
+        (to_asg(None), to_asg(None), True),
+        ({"access": None}, {}, True),
         # Protocolo y puerto de destino.
         ({"protocol": "Udp"}, {}, True),
         ({"protocol": "*"}, {}, False),
@@ -209,7 +224,10 @@ def to_asg(*names):
     ],
 )
 def test_deny_only_cancels_what_it_covers(deny, allow, exposed):
-    rules = [rule(access="Deny", priority=100, **deny), rule(priority=200, **allow)]
+    rules = [
+        rule(priority=100, **{"access": "Deny"} | deny),
+        rule(priority=200, **allow),
+    ]
     assert nsg_exposes_port(rules, 22) is exposed
 
 
@@ -221,6 +239,23 @@ def test_one_uncovered_allow_is_enough():
         rule(priority=300, **to("10.0.0.5")),
     ]
     assert nsg_exposes_port(rules, 22)
+
+
+@pytest.mark.parametrize(
+    "narrow",
+    [
+        lambda i: from_ports(str(i + 1)),
+        lambda i: to(f"10.0.{i // 256}.{i % 256}"),
+    ],
+)
+def test_a_full_nsg_is_evaluated_quickly(narrow):
+    """Un NSG admite 1000 reglas: el análisis no puede tardar minutos."""
+    rules = [rule(access="Deny", priority=100 + i, **narrow(i)) for i in range(499)]
+    rules.append(rule(access="Deny", priority=1000))
+    rules += [rule(priority=2000 + i, **narrow(i + 1000)) for i in range(500)]
+    start = time.perf_counter()
+    assert not nsg_exposes_port(rules, 22)
+    assert time.perf_counter() - start < 10
 
 
 def test_partial_denies_are_not_added_up():
