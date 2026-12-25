@@ -241,21 +241,25 @@ def test_one_uncovered_allow_is_enough():
     assert nsg_exposes_port(rules, 22)
 
 
+def to_address(i):
+    return to(f"10.0.{i // 256}.{i % 256}")
+
+
 @pytest.mark.parametrize(
-    "narrow",
+    "narrow, allow",
     [
-        lambda i: from_ports(str(i + 1)),
-        lambda i: to(f"10.0.{i // 256}.{i % 256}"),
+        (lambda i: from_ports(str(i + 1)), lambda i: {}),
+        (to_address, to_address),
     ],
 )
-def test_a_full_nsg_is_evaluated_quickly(narrow):
+def test_a_full_nsg_is_evaluated_quickly(narrow, allow):
     """Un NSG admite 1000 reglas: el análisis no puede tardar minutos."""
     rules = [rule(access="Deny", priority=100 + i, **narrow(i)) for i in range(499)]
     rules.append(rule(access="Deny", priority=1000))
-    rules += [rule(priority=2000 + i, **narrow(i + 1000)) for i in range(500)]
+    rules += [rule(priority=2000 + i, **allow(i + 1000)) for i in range(500)]
     start = time.perf_counter()
     assert not nsg_exposes_port(rules, 22)
-    assert time.perf_counter() - start < 10
+    assert time.perf_counter() - start < 3
 
 
 def test_partial_denies_are_not_added_up():
