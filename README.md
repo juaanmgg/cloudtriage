@@ -57,7 +57,7 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | AWS | `ebs-snapshot-public`, `rds-snapshot-public` | CRITICAL | EBS, RDS or Aurora snapshot that any AWS account can restore. Snapshots shared with specific accounts are not flagged. |
 | AWS | `cloudtrail-disabled` | HIGH / MEDIUM | No active multi-region trail (HIGH), or one that doesn't log all read and write management events (MEDIUM). CIS AWS 3.1. |
 | Azure | `account-public` | HIGH | Storage account that doesn't disable anonymous blob access (`allowBlobPublicAccess` true or unset). |
-| Azure | `nsg-open-ssh`, `nsg-open-rdp` | CRITICAL | Network security group that lets the internet reach port 22 or 3389, unless a higher-priority Deny rule blocks it. CIS Azure 7.1, 7.2. |
+| Azure | `nsg-open-ssh`, `nsg-open-rdp` | CRITICAL | Network security group that lets the internet reach port 22 or 3389, unless a higher-priority Deny rule covers everything the Allow opens (sources, destinations and source ports). CIS Azure 7.1, 7.2. |
 | Azure | `container-public` | CRITICAL / HIGH | Container with `Blob` or `Container` public access: CRITICAL when the account explicitly allows it, HIGH when unset. |
 
 More high-impact checks (access keys, public snapshots, open database ports, NSGs, SQL

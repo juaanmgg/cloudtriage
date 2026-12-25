@@ -27,7 +27,9 @@ def rule(
     direction="Inbound",
     ports=None,
     sources=None,
+    **extra,
 ):
+    """Regla de NSG. ``extra`` añade o sustituye propiedades con su nombre de ARM."""
     properties = {
         "protocol": protocol,
         "sourcePortRange": "*",
@@ -44,6 +46,7 @@ def rule(
         properties["sourceAddressPrefixes"] = sources
     else:
         properties["sourceAddressPrefix"] = source
+    properties.update(extra)
     return network_models.SecurityRule({"name": f"r{priority}", "properties": properties})
 
 
@@ -136,6 +139,98 @@ def test_port_in_ranges(ranges, port, expected):
 )
 def test_nsg_exposes_port(rules, expected):
     assert nsg_exposes_port(rules, 22) is expected
+
+
+def to(*prefixes):
+    return {"destinationAddressPrefix": None, "destinationAddressPrefixes": list(prefixes)}
+
+
+def from_ports(*ranges):
+    return {"sourcePortRange": None, "sourcePortRanges": list(ranges)}
+
+
+def to_asg(*names):
+    groups = [{"id": f"/x/applicationSecurityGroups/{name}"} for name in names]
+    return {"destinationAddressPrefix": None, "destinationApplicationSecurityGroups": groups}
+
+
+@pytest.mark.parametrize(
+    "deny, allow, exposed",
+    [
+        # Destino: el Deny tiene que cubrir todos los del Allow.
+        (to("10.0.0.4"), {}, True),
+        (to("10.0.0.4"), to("10.0.0.0/24"), True),
+        (to("10.0.0.4"), to("10.0.0.4", "10.0.0.5"), True),
+        (to("10.0.0.0/24"), to("fd00::4"), True),
+        (to("::/0"), {}, True),
+        (to("Storage"), {}, True),
+        # Un destino de entrada es una IP privada: la etiqueta Internet no la incluye.
+        (to("Internet"), {}, True),
+        (to("10.0.0.0/24"), to("10.0.0.4"), False),
+        (to("10.0.0.4", "10.0.1.0/24"), to("10.0.1.7", "10.0.0.4/32"), False),
+        (to("fd00::/64"), to("fd00::4"), False),
+        (to("0.0.0.0/0"), to("10.0.0.4"), False),
+        (to("Storage"), to("storage"), False),
+        ({}, to("10.0.0.4"), False),
+        # Todo destino de entrada está en la red virtual.
+        (to("VirtualNetwork"), {}, False),
+        # Grupos de seguridad de aplicaciones.
+        (to_asg("web"), {}, True),
+        (to_asg("web"), to_asg("web", "db"), True),
+        (to("10.0.0.0/24"), to_asg("web"), True),
+        (to_asg("WEB", "db"), to_asg("web"), False),
+        ({}, to_asg("web"), False),
+        # Puerto de origen: lo elige quien se conecta.
+        (from_ports("1234"), {}, True),
+        (from_ports("1-1023"), from_ports("1000-2000"), True),
+        (from_ports("1-1023"), from_ports("80"), False),
+        (from_ports("0-40000", "40001-65535"), {}, False),
+        (from_ports("1-65535"), {}, False),
+        # Origen: ::/0 solo cubre IPv6 y 0.0.0.0 es una sola dirección.
+        ({"sourceAddressPrefix": "::/0"}, {}, True),
+        ({"sourceAddressPrefix": "::/0"}, {"sourceAddressPrefix": "::/0"}, False),
+        ({"sourceAddressPrefix": "0.0.0.0"}, {}, True),
+        ({"sourceAddressPrefix": "0.0.0.0/0"}, {}, False),
+        # Un Deny al que le falta un dato no cubre nada.
+        ({"destinationAddressPrefix": None}, {}, True),
+        ({"sourcePortRange": None}, {}, True),
+        # Un Allow al que le falta un dato vale para todo.
+        ({}, {"destinationAddressPrefix": None, "sourcePortRange": None}, False),
+        (to("10.0.0.4"), {"destinationAddressPrefix": None}, True),
+        (from_ports("1234"), {"sourcePortRange": None}, True),
+        # Un puerto ilegible no cubre nada ni detiene la auditoría.
+        (from_ports("x"), {}, True),
+        ({}, from_ports("x"), False),
+        # Protocolo y puerto de destino.
+        ({"protocol": "Udp"}, {}, True),
+        ({"protocol": "*"}, {}, False),
+        ({"destinationPortRange": "23"}, {}, True),
+        ({"destinationPortRange": "*"}, {}, False),
+    ],
+)
+def test_deny_only_cancels_what_it_covers(deny, allow, exposed):
+    rules = [rule(access="Deny", priority=100, **deny), rule(priority=200, **allow)]
+    assert nsg_exposes_port(rules, 22) is exposed
+
+
+def test_one_uncovered_allow_is_enough():
+    """El Deny cubre el primer Allow, pero no el segundo."""
+    rules = [
+        rule(access="Deny", priority=100, **to("10.0.0.4")),
+        rule(priority=200, **to("10.0.0.4")),
+        rule(priority=300, **to("10.0.0.5")),
+    ]
+    assert nsg_exposes_port(rules, 22)
+
+
+def test_partial_denies_are_not_added_up():
+    """Ante la duda se avisa: no se suman varios Deny parciales."""
+    rules = [
+        rule(access="Deny", priority=100, **to("10.0.0.4")),
+        rule(access="Deny", priority=110, **to("10.0.0.5")),
+        rule(priority=200, **to("10.0.0.4", "10.0.0.5")),
+    ]
+    assert nsg_exposes_port(rules, 22)
 
 
 # ---------------------------------------------------------------------------

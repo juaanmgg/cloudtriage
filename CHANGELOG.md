@@ -25,8 +25,9 @@ project uses [Semantic Versioning](https://semver.org/).
   `rds:DescribeDBClusterSnapshots` and their `...Attributes` calls.
 - New Azure checks `nsg-open-ssh` and `nsg-open-rdp` (CRITICAL): a network
   security group lets the internet (`*`, `Internet`, `0.0.0.0/0`) reach port 22
-  or 3389. Rules are evaluated by priority, so a higher-priority Deny for the
-  internet cancels the exposure. Uses `Microsoft.Network/networkSecurityGroups/read`
+  or 3389. Rules are evaluated by priority, so a higher-priority Deny
+  cancels the exposure, but only if it covers every source, destination and
+  source port that the Allow opens. Uses `Microsoft.Network/networkSecurityGroups/read`
   (in `Reader`). New dependency: `azure-mgmt-network`.
 - New check `open-database-port` (CRITICAL): a security group opens MySQL,
   PostgreSQL, SQL Server, MongoDB or Redis to `0.0.0.0/0` or `::/0`. One
