@@ -7,6 +7,8 @@ Usage::
 Every step runs even if an earlier one fails, so one run shows everything that
 is wrong. The exit code is 1 if any step failed. Tools are started as modules of
 the current interpreter, so it works the same on Linux and Windows.
+
+Changed lines are compared with ``origin/main``: run ``git fetch origin`` first.
 """
 
 import subprocess
@@ -56,7 +58,25 @@ STEPS: tuple[Step, ...] = (
     Step("mypy", ("mypy", ".")),
     Step(
         "pytest",
-        ("pytest", "--cov=.", "--cov-report=term-missing", "--cov-fail-under=85"),
+        (
+            "pytest",
+            "--cov=cloudtriage",
+            "--cov-branch",
+            "--cov-report=term-missing",
+            "--cov-report=xml",
+            "--cov-fail-under=97",
+        ),
+    ),
+    # Reads the coverage.xml that pytest has just written.
+    Step(
+        "changed lines",
+        (
+            "diff_cover.diff_cover_tool",
+            "coverage.xml",
+            "--compare-branch=origin/main",
+            "--include-untracked",
+            "--fail-under=90",
+        ),
     ),
 )
 
