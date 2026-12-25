@@ -105,7 +105,7 @@ cloudtriage --provider all --output-dir ./reports
 | :--- | :--- | :--- | :--- |
 | `--provider` | `aws`, `azure`, `all` | `aws` | Cloud to audit |
 | `--format` | `csv`, `pdf`, `json`, `html`, `all` | `all` | Report format |
-| `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` | Lowest severity included in the reports |
+| `--min-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | `INFO` | Lowest severity listed in the reports. The grade still counts every finding, and each report says how many are not listed |
 | `--fail-on-severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` | — | Exit 1 if a finding at this severity or above appears |
 | `--regions` | Comma-separated AWS regions | All enabled | Regions for the EC2 check |
 | `--azure-subscription` | Subscription id (GUID) | `AZURE_SUBSCRIPTION_ID` or all | Azure subscription to audit |
@@ -138,9 +138,12 @@ even with no findings.
   file with no scripts or external resources: it opens offline and can be emailed. See the
   [example](https://github.com/juaanmgg/cloudtriage/blob/main/docs/example-report.html) (download it and open it in a browser).
 - **CSV:** one row per finding (`id`, `provider`, `service`, `resource`, `severity`,
-  `description`, `remediation`, `timestamp`, `check_id`).
+  `description`, `remediation`, `timestamp`, `check_id`). If `--min-severity` left findings
+  out, a last `INFO` row with id `cloudtriage-hidden-findings` says how many.
 - **PDF:** findings coloured by severity, then a section with anything that couldn't be audited.
-- **JSON:** an object with `metadata`, `findings` and `errors`. Finding ids are stable
+- **JSON:** an object with `metadata`, `findings` and `errors`. `metadata.grade` is the overall
+  grade (if `errors` isn't empty, it only covers what could be audited) and
+  `metadata.hidden_findings` how many findings `--min-severity` left out. Finding ids are stable
   across runs (for example `aws-open-ssh-eu-west-1-sg-0123456789abcdef0`), so you can diff two audits.
 
 Reports contain real account data: don't commit them.

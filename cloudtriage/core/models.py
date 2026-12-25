@@ -112,8 +112,13 @@ class ScanMetadata:
 
 @dataclass(frozen=True, slots=True)
 class ScanReport:
-    """Everything a reporter needs: findings, partial errors and metadata."""
+    """Everything a reporter needs: findings, partial errors and metadata.
+
+    ``hidden`` holds the findings left out by ``--min-severity``: reports do not
+    list them, but they count for the grade and every report says how many.
+    """
 
     metadata: ScanMetadata
     findings: tuple[Finding, ...] = ()
     errors: tuple[ScanError, ...] = ()
+    hidden: tuple[Finding, ...] = ()

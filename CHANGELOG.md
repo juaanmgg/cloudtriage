@@ -41,6 +41,21 @@ project uses [Semantic Versioning](https://semver.org/).
 - Both reuse the IAM credential report: no new permissions, and the IAM checks
   now generate the report only once per audit.
 
+### Changed
+
+- The JSON report has two new `metadata` fields: `grade` (A to F) and
+  `hidden_findings`, the number of findings left out by `--min-severity`.
+- With `--min-severity`, the CSV report ends with an `INFO` row
+  (`cloudtriage-hidden-findings`) when findings were left out. Without that
+  option, or if nothing is left out, the CSV does not change.
+
+### Fixed
+
+- `--min-severity` no longer improves the grade: it counts every finding, listed
+  or not. An account with only HIGH findings used to get an A and "No problems
+  found" with `--min-severity CRITICAL`. Every report now says how many findings
+  are not listed.
+
 ## [3.0.0] - 2026-12-10
 
 ### ⚠️ Breaking changes

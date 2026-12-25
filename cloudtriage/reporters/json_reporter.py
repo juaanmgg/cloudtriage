@@ -6,6 +6,7 @@ from enum import Enum
 from pathlib import Path
 
 from cloudtriage.core.models import Finding, ScanReport
+from cloudtriage.triage import report_grade
 
 from .base import BaseReporter
 
@@ -18,7 +19,11 @@ class JSONReporter(BaseReporter):
     def generate(self, report: ScanReport, output_dir: Path) -> Path:
         report_path = self.report_path(report, output_dir)
         payload = {
-            "metadata": report.metadata.to_dict(),
+            "metadata": {
+                **report.metadata.to_dict(),
+                "grade": report_grade(report),
+                "hidden_findings": len(report.hidden),
+            },
             "findings": [self._serialize(finding) for finding in report.findings],
             "errors": [error.to_dict() for error in report.errors],
         }

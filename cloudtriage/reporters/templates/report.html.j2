@@ -86,6 +86,9 @@
 {% if incomplete %}
 <p class="notice">{{ t.incomplete }}</p>
 {% endif %}
+{% if hidden %}
+<p class="notice">{{ hidden }} {{ t.grade_counts_hidden }}</p>
+{% endif %}
 
 <div class="tiles">
   {% for severity in severities if counts[severity] %}
@@ -107,6 +110,8 @@
   </li>
   {% endfor %}
 </ol>
+{% elif hidden %}
+<p>{{ t.none_visible }}</p>
 {% else %}
 <p class="good">{{ t.no_findings }}</p>
 {% endif %}

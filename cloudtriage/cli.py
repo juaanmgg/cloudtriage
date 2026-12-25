@@ -342,6 +342,11 @@ def _run(args: argparse.Namespace) -> int:
         ),
         findings=tuple(findings),
         errors=tuple(outcome.errors),
+        hidden=tuple(
+            finding
+            for finding in outcome.findings
+            if SEVERITY_RANK[finding.severity] < SEVERITY_RANK[min_severity]
+        ),
     )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for report_path in generate_reports(report, args.report_format, args.output_dir):
