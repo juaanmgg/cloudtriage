@@ -5,6 +5,7 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | `s3-public-acl` es CRITICAL con cualquier permiso para `AllUsers` o `AuthenticatedUsers`, salvo con `IgnorePublicAcls`. Las ACL de cada objeto no se revisan. Aprobado por Juan. | `AuthenticatedUsers` es cualquier cuenta de AWS del mundo, no la propia. Revisar objeto a objeto exigiría millones de llamadas. |
 | 2026-12 | Bandit revisa el producto (`cloudtriage/` y `main.py`) y gitleaks todo el historial. Única exclusión: B104 en la línea de `INTERNET_SOURCES`. | La herramienta se ejecuta con credenciales de clientes y el repo es público. Ese B104 es un falso positivo: `0.0.0.0` se compara con reglas auditadas, no abre ningún puerto. |
 | 2026-12 | La cobertura mide solo `cloudtriage/`, con ramas: mínimo 97 % (hoy 98,2 %) y 90 % en las líneas cambiadas de cada PR. | El 85 % anterior contaba los propios tests y podía bajar mucho sin avisar. El segundo umbral evita que el código nuevo sin tests se esconda en la media. |
 | 2026-12 | Un solo comando de verificación, `python -m scripts.verify`, en local y en el CI. Incluye `pip-audit`. | «Pasa en local» y «pasa en el CI» significan lo mismo, en Linux y en Windows. |

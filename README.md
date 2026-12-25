@@ -51,6 +51,7 @@ identity for Azure. Prefer Docker? See [Docker](#docker).
 | AWS | `open-rdp` | CRITICAL | Same for port 3389 (RDP). |
 | AWS | `open-database-port` | CRITICAL | Security groups with a database port (3306, 5432, 1433, 27017, 6379) open to the internet: one finding per group listing every exposed port. |
 | AWS | `s3-public-policy` | CRITICAL | Bucket made public by its policy, unless `RestrictPublicBuckets` is on for the account or bucket. |
+| AWS | `s3-public-acl` | CRITICAL | Bucket whose ACL gives any permission to everyone or to every AWS account, unless `IgnorePublicAcls` is on for the account or bucket. ACLs of individual objects are not checked. |
 | AWS | `s3-public-access-block` | MEDIUM | Bucket without effective Block Public Access (account + bucket), even if it isn't public yet. |
 | AWS | `rds-public` | CRITICAL / HIGH | Publicly accessible RDS instance: CRITICAL when a security group opens its port to the internet, HIGH otherwise. CIS AWS 2.3.3. |
 | AWS | `ebs-snapshot-public`, `rds-snapshot-public` | CRITICAL | EBS, RDS or Aurora snapshot that any AWS account can restore. Snapshots shared with specific accounts are not flagged. |
@@ -70,7 +71,7 @@ firewalls…) are coming in v3.1: see the [roadmap](https://github.com/juaanmgg/
 | :--- | :--- |
 | IAM | `iam:GenerateCredentialReport`, `iam:GetCredentialReport` |
 | EC2 | `ec2:DescribeRegions`, `ec2:DescribeSecurityGroups` |
-| S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`, `s3:GetBucketPolicyStatus`, `s3:GetAccountPublicAccessBlock` |
+| S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`, `s3:GetBucketPublicAccessBlock`, `s3:GetBucketPolicyStatus`, `s3:GetBucketAcl`, `s3:GetAccountPublicAccessBlock` |
 | CloudTrail | `cloudtrail:DescribeTrails`, `cloudtrail:GetTrailStatus`, `cloudtrail:GetEventSelectors` |
 | Snapshots | `ec2:DescribeSnapshots`, `rds:DescribeDBSnapshots`, `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBClusterSnapshotAttributes` |
 | RDS | `rds:DescribeDBInstances`, `ec2:DescribeSecurityGroups` |
