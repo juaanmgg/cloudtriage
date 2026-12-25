@@ -5,6 +5,7 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | La cobertura mide solo `cloudtriage/`, con ramas: mínimo 97 % (hoy 98,2 %) y 90 % en las líneas cambiadas de cada PR. | El 85 % anterior contaba los propios tests y podía bajar mucho sin avisar. El segundo umbral evita que el código nuevo sin tests se esconda en la media. |
 | 2026-12 | Un solo comando de verificación, `python -m scripts.verify`, en local y en el CI. Incluye `pip-audit`. | «Pasa en local» y «pasa en el CI» significan lo mismo, en Linux y en Windows. |
 | 2026-12 | Se acepta CVE-2026-137940 (`pillow` ≤ 13.0.0) hasta el 31-01-2027. Aprobado por Juan. | No hay versión corregida y el fallo está en `ImageMath`, que ni cloudtriage ni `fpdf2` usan. Al caducar, la verificación falla hasta que se revise. |
 | 2026-12 | Fase C (aprobada por Juan): 12 checks con las severidades del plan. CRITICAL para lo expuesto a internet (claves de root, puertos de bases de datos, NSG con SSH/RDP, snapshots públicos, firewall de SQL abierto a todo); HIGH/MEDIUM según el matiz; LOW para controles de detección o de higiene (GuardDuty, cifrado de EBS por defecto, política de contraseñas). | Mismo criterio que SSH/RDP: la severidad mide la exposición directa, no la importancia del servicio. |

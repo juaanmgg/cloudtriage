@@ -8,6 +8,7 @@ import pytest
 from scripts import verify
 
 LAST_DAY = date(2027, 1, 31)
+STEP_NAMES = ["ruff", "mypy", "pytest", "changed lines", "pip-audit"]
 EXCEPTION = verify.AuditException("CVE-0000-0001", "not used", LAST_DAY)
 
 
@@ -27,15 +28,15 @@ def test_runs_every_step_and_passes():
     runner = Runner()
 
     assert verify.verify(runner, LAST_DAY, ()) == []
-    assert list(runner.steps) == ["ruff", "mypy", "pytest", "pip-audit"]
+    assert list(runner.steps) == STEP_NAMES
 
 
-@pytest.mark.parametrize("name", ["ruff", "mypy", "pytest", "pip-audit"])
+@pytest.mark.parametrize("name", STEP_NAMES)
 def test_a_failing_step_fails_but_the_rest_still_run(name):
     runner = Runner(name)
 
     assert verify.verify(runner, LAST_DAY, ()) == [name]
-    assert len(runner.steps) == 4
+    assert len(runner.steps) == len(STEP_NAMES)
 
 
 def test_exception_is_ignored_until_its_last_day():

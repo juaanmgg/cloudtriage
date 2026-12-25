@@ -21,8 +21,11 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12"]
     steps:
+      # Historial completo: la cobertura de las líneas cambiadas se compara con origin/main.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -42,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      # El mismo comando que en local: ruff, mypy, pytest y pip-audit.
+      # El mismo comando que en local: ruff, mypy, pytest con cobertura y pip-audit.
       # Sin credenciales: los tests usan mocks, Stubber y moto.
       - name: Verify
         run: python -m scripts.verify

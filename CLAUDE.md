@@ -12,7 +12,7 @@ pip install -r requirements-dev.txt      # incluye las dependencias de ejecució
 python -m scripts.verify                  # todo lo que exige el CI: ruff, mypy, pytest y pip-audit
 ruff check .                              # lint (target py311)
 mypy .                                    # strict; excluye tests/
-pytest --cov=. --cov-fail-under=85        # el CI exige ≥85 % de cobertura
+pytest                                    # solo los tests, sin cobertura
 python main.py --provider all --dry-run   # valida credenciales sin auditar (o `cloudtriage` si está instalado)
 python -m build && twine check dist/*     # construye y valida el paquete, como el job `package` del CI
 python -m scripts.example_report          # regenera los informes de ejemplo de docs/ (datos ficticios)
@@ -26,6 +26,8 @@ Antes de dar una tarea por terminada, `python -m scripts.verify` debe terminar e
 Es el mismo comando que ejecuta `.github/workflows/ci.yml` en Python 3.11 y 3.12. Una comprobación
 nueva se añade a ese script, no al workflow. Un aviso de `pip-audit` sin arreglo se acepta solo con el
 sí de Juan, en `AUDIT_EXCEPTIONS`, con motivo y fecha de caducidad.
+Cobertura exigida: 97 % de `cloudtriage/` (líneas y ramas) y 90 % de las líneas cambiadas respecto a
+`origin/main` (haz antes `git fetch origin`). Estos umbrales no se bajan.
 
 ## Documentación
 `README.md` está en inglés y es también la página de PyPI (por eso sus enlaces son absolutos).
