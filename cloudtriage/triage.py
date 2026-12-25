@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from cloudtriage.catalog import CHECK_IDS
-from cloudtriage.core.models import Finding, Severity
+from cloudtriage.core.models import Finding, ScanReport, Severity
 
 Grade = Literal["A", "B", "C", "D", "F"]
 
@@ -51,6 +51,28 @@ def overall_grade(findings: Iterable[Finding]) -> Grade:
     if Severity.MEDIUM in severities:
         return "B"
     return "A"
+
+
+def report_grade(report: ScanReport) -> Grade:
+    """Grade of the whole audit, with the findings the report does not list.
+
+    Reports add an asterisk to it if ``report.errors`` is not empty.
+    """
+    return overall_grade((*report.findings, *report.hidden))
+
+
+def hidden_notice(report: ScanReport) -> str:
+    """Sentence saying how many findings are not listed, or "" if none."""
+    if not report.hidden:
+        return ""
+    total = len(report.hidden)
+    subject = "1 finding is" if total == 1 else f"{total} findings are"
+    by_severity = ", ".join(
+        f"{severity.value}: {count}"
+        for severity, count in severity_counts(report.hidden).items()
+        if count
+    )
+    return f"{subject} not listed because of --min-severity ({by_severity})."
 
 
 def severity_counts(findings: Iterable[Finding]) -> dict[Severity, int]:

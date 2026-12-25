@@ -16,7 +16,8 @@ from cloudtriage.triage import (
     SEVERITY_ORDER,
     TOP_FIXES,
     group_fixes,
-    overall_grade,
+    hidden_notice,
+    report_grade,
     severity_counts,
 )
 
@@ -42,6 +43,8 @@ UI_TEXT: Final[dict[str, str]] = {
     "not_audited": "could not be audited",
     "fix_first": "Fix these first",
     "no_findings": "No problems found in the checks that were run.",
+    "none_visible": "No findings at the selected severity or above.",
+    "grade_counts_hidden": "The grade counts every finding, listed or not.",
     "resources": "resources",
     "resource": "resource",
     "see_steps": "See steps",
@@ -54,6 +57,8 @@ UI_TEXT: Final[dict[str, str]] = {
     "docs": "Official documentation",
     "other_findings": "Other findings",
     "all_findings": "All findings",
+    "listed_fixes": "Listed fixes, step by step",
+    "listed_findings": "Listed findings",
     "col_severity": "Severity",
     "col_resource": "Resource",
     "col_detail": "Detail",
@@ -91,7 +96,8 @@ class HTMLReporter(BaseReporter):
         return template.render(
             t=UI_TEXT,
             metadata=report.metadata,
-            grade=overall_grade(report.findings),
+            grade=report_grade(report),
+            hidden=hidden_notice(report),
             incomplete=bool(report.errors),
             counts=severity_counts(report.findings),
             severities=SEVERITY_ORDER,
