@@ -45,7 +45,19 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      # El mismo comando que en local: ruff, mypy, pytest con cobertura y pip-audit.
+      # gitleaks 8.30.1: el binario sale de su imagen oficial, fijada por hash.
+      # Dependabot no la actualiza: se cambia a mano.
+      - name: Install gitleaks
+        run: |
+          image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          container="$(docker create "$image")"
+          mkdir -p "$RUNNER_TEMP/bin"
+          docker cp "$container:/usr/bin/gitleaks" "$RUNNER_TEMP/bin/gitleaks"
+          docker rm "$container"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/gitleaks" version
+
+      # El mismo comando que en local (ver scripts/verify.py).
       # Sin credenciales: los tests usan mocks, Stubber y moto.
       - name: Verify
         run: python -m scripts.verify

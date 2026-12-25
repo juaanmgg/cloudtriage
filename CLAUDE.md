@@ -9,7 +9,7 @@ Roadmap en `docs/roadmap.md`; decisiones tomadas (con su porqué) en `docs/decis
 
 ```bash
 pip install -r requirements-dev.txt      # incluye las dependencias de ejecución
-python -m scripts.verify                  # todo lo que exige el CI: ruff, mypy, pytest y pip-audit
+python -m scripts.verify                  # todo lo que exige el CI: ruff, mypy, pytest, cobertura, Bandit, gitleaks y pip-audit
 ruff check .                              # lint (target py311)
 mypy .                                    # strict; excluye tests/
 pytest                                    # solo los tests, sin cobertura
@@ -28,6 +28,8 @@ nueva se añade a ese script, no al workflow. Un aviso de `pip-audit` sin arregl
 sí de Juan, en `AUDIT_EXCEPTIONS`, con motivo y fecha de caducidad.
 Cobertura exigida: 97 % de `cloudtriage/` (líneas y ramas) y 90 % de las líneas cambiadas respecto a
 `origin/main` (haz antes `git fetch origin`). Estos umbrales no se bajan.
+Hace falta gitleaks 8.30.1 en el PATH (en Windows, `winget install Gitleaks.Gitleaks`). Si salta por una
+clave real, borrarla del fichero no basta: hay que revocarla.
 
 ## Documentación
 `README.md` está en inglés y es también la página de PyPI (por eso sus enlaces son absolutos).

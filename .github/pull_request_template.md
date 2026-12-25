@@ -4,7 +4,7 @@
 
 ## Cómo se ha probado
 
-- [ ] `python -m scripts.verify` (ruff, mypy, pytest con cobertura y pip-audit)
+- [ ] `python -m scripts.verify` (ruff, mypy, pytest, cobertura, Bandit, gitleaks y pip-audit)
 
 ## Impacto para el usuario
 
