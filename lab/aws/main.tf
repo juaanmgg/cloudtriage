@@ -149,7 +149,7 @@ resource "aws_db_snapshot" "private" {
   depends_on             = [aws_db_snapshot.public]
 }
 
-# --- s3-public-policy / s3-public-access-block ---------------------------------
+# --- s3-public-policy / s3-public-acl / s3-public-access-block -----------------
 # Needs the account-level Block Public Access to be off; see lab/README.md.
 
 resource "aws_s3_bucket" "public_policy" {
@@ -178,6 +178,38 @@ resource "aws_s3_bucket_policy" "public_policy" {
       Resource  = "${aws_s3_bucket.public_policy.arn}/*"
     }]
   })
+}
+
+# Public ACL: s3-public-acl must be CRITICAL. The second bucket has the same ACL
+# but ignores it (IgnorePublicAcls), so it only gets s3-public-access-block.
+resource "aws_s3_bucket" "acl" {
+  for_each      = { public = false, ignored = true }
+  bucket_prefix = "cloudtriage-lab-acl-${each.key}-"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "acl" {
+  for_each = aws_s3_bucket.acl
+  bucket   = each.value.id
+  rule {
+    object_ownership = "BucketOwnerPreferred"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "acl" {
+  for_each                = { public = false, ignored = true }
+  bucket                  = aws_s3_bucket.acl[each.key].id
+  block_public_acls       = false
+  ignore_public_acls      = each.value
+  block_public_policy     = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_acl" "acl" {
+  for_each   = aws_s3_bucket.acl
+  bucket     = each.value.id
+  acl        = "public-read"
+  depends_on = [aws_s3_bucket_ownership_controls.acl, aws_s3_bucket_public_access_block.acl]
 }
 
 resource "aws_s3_bucket" "unblocked" {
@@ -241,6 +273,8 @@ output "expected_findings" {
     "aws-rds-public-${var.region}-${aws_db_instance.public.identifier}",
     "aws-rds-snapshot-public-${var.region}-${aws_db_snapshot.public.db_snapshot_identifier}",
     "aws-s3-public-policy-${aws_s3_bucket.public_policy.id}",
+    "aws-s3-public-acl-${aws_s3_bucket.acl["public"].id}",
+    "aws-s3-public-access-block-${aws_s3_bucket.acl["ignored"].id}",
     "aws-s3-public-access-block-${aws_s3_bucket.unblocked.id}",
     "aws-iam-mfa-${aws_iam_user.console_no_mfa.name}",
   ]
@@ -257,6 +291,8 @@ output "lab_resources" {
     aws_db_snapshot.public.db_snapshot_identifier,
     aws_db_snapshot.private.db_snapshot_identifier,
     aws_s3_bucket.public_policy.id,
+    aws_s3_bucket.acl["public"].id,
+    aws_s3_bucket.acl["ignored"].id,
     aws_s3_bucket.unblocked.id,
     aws_s3_bucket.blocked.id,
     aws_iam_user.console_no_mfa.name,

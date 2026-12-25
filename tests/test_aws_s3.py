@@ -34,7 +34,7 @@ def setup_s3(fake_session, account_block=None, buckets=()):
     """Configure STS, S3 Control and S3 doubles.
 
     ``buckets``: list of dicts with name, region, block (dict | None | Exception),
-    public (bool | None | Exception).
+    public (bool | None | Exception) and acl (list of (group, permission) | Exception).
     """
     fake_session.client("sts", "us-east-1").get_caller_identity.return_value = {
         "Account": ACCOUNT_ID
@@ -89,6 +89,32 @@ def setup_s3(fake_session, account_block=None, buckets=()):
                 raise client_error("NoSuchBucketPolicy")
             return {"PolicyStatus": {"IsPublic": value}}
 
+        acls = {b["name"]: b.get("acl", ()) for b in region_buckets}
+
+        def get_acl(Bucket, _acls=acls):
+            value = _acls[Bucket]
+            if isinstance(value, Exception):
+                raise value
+            return {
+                "Grants": [
+                    {
+                        "Grantee": {"Type": "CanonicalUser", "ID": "owner"},
+                        "Permission": "FULL_CONTROL",
+                    },
+                    *(
+                        {
+                            "Grantee": {
+                                "Type": "Group",
+                                "URI": f"http://acs.amazonaws.com/groups/{group}",
+                            },
+                            "Permission": permission,
+                        }
+                        for group, permission in value
+                    ),
+                ]
+            }
+
+        client.get_bucket_acl.side_effect = get_acl
         client.get_public_access_block.side_effect = get_block
         client.get_bucket_policy_status.side_effect = get_policy_status
     return global_s3
@@ -276,6 +302,182 @@ def test_falls_back_to_get_bucket_location(fake_session):
 
     global_s3.get_bucket_location.assert_called_once_with(Bucket="legacy")
     assert finding.resource == "S3 bucket: legacy [eu-west-1]"
+
+
+# ---------------------------------------------------------------------------
+# ACL del bucket
+# ---------------------------------------------------------------------------
+
+ALL_USERS = "global/AllUsers"
+AUTHENTICATED = "global/AuthenticatedUsers"
+
+
+@pytest.mark.parametrize(
+    ("acl", "text"),
+    [
+        ([(ALL_USERS, "READ")], "anyone on the internet (READ)"),
+        ([(AUTHENTICATED, "WRITE")], "anyone with an AWS account (WRITE)"),
+        (
+            [(ALL_USERS, "WRITE"), (ALL_USERS, "READ"), (AUTHENTICATED, "READ_ACP")],
+            "anyone on the internet (READ, WRITE) and anyone with an AWS account (READ_ACP)",
+        ),
+    ],
+)
+def test_public_acl_is_critical(fake_session, acl, text):
+    setup_s3(fake_session, buckets=[{"name": "web", "region": "eu-west-1", "acl": acl}])
+
+    auditor, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-acl-web"
+    assert finding.check_id == "s3-public-acl"
+    assert finding.severity.value == "CRITICAL"
+    assert finding.resource == "S3 bucket: web [eu-west-1]"
+    assert text in finding.description
+    assert auditor.errors == []
+
+
+def test_log_delivery_group_is_not_public(fake_session):
+    acl = [("s3/LogDelivery", "WRITE")]
+    setup_s3(fake_session, buckets=[{"name": "logs", "region": "eu-west-1", "acl": acl}])
+
+    _, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-access-block-logs"
+
+
+@pytest.mark.parametrize("level", ["account", "bucket"])
+def test_ignore_public_acls_cancels_a_public_acl(fake_session, level):
+    ignore = {**NONE, "IgnorePublicAcls": True}
+    setup_s3(
+        fake_session,
+        account_block=ignore if level == "account" else None,
+        buckets=[
+            {
+                "name": "web",
+                "region": "eu-west-1",
+                "block": ignore if level == "bucket" else None,
+                "acl": [(ALL_USERS, "READ")],
+            }
+        ],
+    )
+
+    _, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-access-block-web"
+    assert finding.severity.value == "MEDIUM"
+
+
+def test_block_public_acls_alone_does_not_cancel_an_existing_acl(fake_session):
+    """BlockPublicAcls solo rechaza ACL nuevas; las que ya existen siguen valiendo."""
+    block = {**FULL, "IgnorePublicAcls": False}
+    setup_s3(
+        fake_session,
+        buckets=[
+            {"name": "web", "region": "eu-west-1", "block": block, "acl": [(ALL_USERS, "READ")]}
+        ],
+    )
+
+    _, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-acl-web"
+
+
+def test_public_policy_and_public_acl_are_two_findings(fake_session):
+    setup_s3(
+        fake_session,
+        buckets=[
+            {"name": "web", "region": "eu-west-1", "public": True, "acl": [(ALL_USERS, "READ")]}
+        ],
+    )
+
+    _, findings = run(fake_session)
+
+    assert [f.id for f in findings] == ["aws-s3-public-policy-web", "aws-s3-public-acl-web"]
+
+
+def test_unreadable_acl_is_a_partial_error_and_keeps_the_medium(fake_session):
+    setup_s3(
+        fake_session,
+        buckets=[{"name": "web", "region": "eu-west-1", "acl": client_error("AccessDenied")}],
+    )
+
+    auditor, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-access-block-web"
+    assert "ACL could not be read" in finding.description
+    assert [(e.check, e.resource) for e in auditor.errors] == [("public-s3", "web (ACL)")]
+
+
+@pytest.mark.parametrize("exposure", [{"acl": [(ALL_USERS, "READ")]}, {"public": True}])
+def test_critical_says_when_the_account_block_is_unknown(fake_session, exposure):
+    """Si no se puede leer el ajuste de cuenta, no se afirma que el bucket está expuesto."""
+    bucket = {"name": "web", "region": "eu-west-1", **exposure}
+    setup_s3(fake_session, account_block=client_error("AccessDenied"), buckets=[bucket])
+
+    auditor, [finding] = run(fake_session)
+
+    assert finding.severity.value == "CRITICAL"
+    assert "account's Block Public Access could not be read" in finding.description
+    assert [e.resource for e in auditor.errors] == [f"account/{ACCOUNT_ID}"]
+
+
+def test_public_acl_also_mentions_a_public_policy_held_back(fake_session):
+    bucket = {
+        "name": "web",
+        "region": "eu-west-1",
+        "block": {**NONE, "RestrictPublicBuckets": True},
+        "public": True,
+        "acl": [(ALL_USERS, "READ")],
+    }
+    setup_s3(fake_session, buckets=[bucket])
+
+    _, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-acl-web"
+    assert "RestrictPublicBuckets blocks access today" in finding.description
+
+
+def test_unreadable_policy_does_not_hide_a_public_acl(fake_session):
+    setup_s3(
+        fake_session,
+        buckets=[
+            {
+                "name": "web",
+                "region": "eu-west-1",
+                "public": client_error("AccessDenied"),
+                "acl": [(ALL_USERS, "READ")],
+            }
+        ],
+    )
+
+    auditor, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-acl-web"
+    assert [e.resource for e in auditor.errors] == ["web"]
+
+
+def test_expired_token_reading_the_acl_aborts(fake_session):
+    setup_s3(
+        fake_session,
+        buckets=[{"name": "web", "region": "eu-west-1", "acl": client_error("ExpiredToken")}],
+    )
+
+    with pytest.raises(AuthenticationError):
+        run(fake_session)
+
+
+@mock_aws
+@pytest.mark.parametrize("acl", ["public-read", "public-read-write", "authenticated-read"])
+def test_moto_canned_public_acls(acl):
+    s3 = boto3.client("s3", region_name="us-east-1")
+    s3.create_bucket(Bucket="acl-publica", ObjectOwnership="ObjectWriter")
+    s3.put_public_access_block(Bucket="acl-publica", PublicAccessBlockConfiguration=NONE)
+    s3.put_bucket_acl(Bucket="acl-publica", ACL=acl)
+
+    auditor = AWSSecurityAuditor(session=boto3.session.Session())
+
+    assert [f.id for f in auditor.check_public_s3_buckets()] == ["aws-s3-public-acl-acl-publica"]
+    assert auditor.errors == []
 
 
 # ---------------------------------------------------------------------------

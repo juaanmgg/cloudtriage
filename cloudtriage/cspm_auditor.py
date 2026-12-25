@@ -90,6 +90,13 @@ PUBLIC_ACCESS_BLOCK_OPTIONS = (
     "BlockPublicPolicy",
     "RestrictPublicBuckets",
 )
+# ACL groups that include people outside the account.
+PUBLIC_ACL_GROUPS = {
+    "http://acs.amazonaws.com/groups/global/AllUsers": "anyone on the internet",
+    "http://acs.amazonaws.com/groups/global/AuthenticatedUsers": (
+        "anyone with an AWS account"
+    ),
+}
 CHECK_CLOUDTRAIL = "cloudtrail-disabled"
 CHECK_SNAPSHOTS = "public-snapshots"
 CHECK_RDS_PUBLIC = "rds-public"
@@ -106,6 +113,24 @@ def effective_public_access_block(
     return {
         option: bool(account.get(option)) or bool(bucket.get(option))
         for option in PUBLIC_ACCESS_BLOCK_OPTIONS
+    }
+
+
+def public_acl_grants(acl: dict[str, Any]) -> dict[str, list[str]]:
+    """Permissions a ``GetBucketAcl`` response gives to each public group.
+
+    Keys are the readable names in :data:`PUBLIC_ACL_GROUPS`; an empty result
+    means the ACL is not public.
+    """
+    grants: dict[str, set[str]] = {}
+    for grant in acl.get("Grants", []):
+        uri = str(grant.get("Grantee", {}).get("URI", ""))
+        if uri in PUBLIC_ACL_GROUPS:
+            grants.setdefault(uri, set()).add(str(grant.get("Permission")))
+    return {
+        name: sorted(grants[uri])
+        for uri, name in PUBLIC_ACL_GROUPS.items()
+        if uri in grants
     }
 
 
@@ -804,10 +829,18 @@ class AWSSecurityAuditor(BaseAuditor):
         * effective PAB (account OR bucket) with the 4 options -> no finding;
         * bucket policy public (``PolicyStatus.IsPublic``) and no effective
           ``RestrictPublicBuckets`` -> CRITICAL;
+        * bucket ACL granting anything to ``AllUsers`` or ``AuthenticatedUsers``
+          (any AWS account in the world) and no effective ``IgnorePublicAcls``
+          -> CRITICAL. ``BlockPublicAcls`` only rejects new public ACLs, so it
+          does not cancel an existing one. Object ACLs are not checked;
         * otherwise -> MEDIUM (public access is not blocked). A public policy
           with ``RestrictPublicBuckets`` only grants access to AWS service
           principals and the owner account, so it is not exposed; the MEDIUM
           finding says so, because disabling that option would expose it.
+
+        A bucket public both ways yields one finding for each, since they are
+        fixed separately. An unreadable policy or ACL is a partial error and
+        does not hide what the other one shows.
 
         If every bucket fails, the check fails (``ResourceAccessError``).
         """
@@ -825,16 +858,15 @@ class AWSSecurityAuditor(BaseAuditor):
         ]
         failed = 0
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            for audited, finding in executor.map(
+            for audited, findings in executor.map(
                 lambda bucket: self._check_bucket_public_access(
-                    bucket, account_block or {}
+                    bucket, account_block
                 ),
                 buckets,
             ):
                 if not audited:
                     failed += 1
-                elif finding is not None:
-                    yield finding
+                yield from findings
         if buckets and failed == len(buckets):
             raise ResourceAccessError("No S3 bucket could be audited.")
 
@@ -959,52 +991,111 @@ class AWSSecurityAuditor(BaseAuditor):
         return bucket_region_from_location(location.get("LocationConstraint"))
 
     def _check_bucket_public_access(
-        self, bucket: dict[str, Any], account_block: dict[str, bool]
-    ) -> tuple[bool, Finding | None]:
-        """Return ``(audited, finding)``; ``audited`` is False on a partial error."""
+        self, bucket: dict[str, Any], account_block: dict[str, bool] | None
+    ) -> tuple[bool, list[Finding]]:
+        """Return ``(audited, findings)`` for one bucket.
+
+        ``account_block`` is None when the account setting could not be read;
+        a CRITICAL finding then says that it might cancel the exposure.
+
+        ``audited`` is False when a partial error left nothing to say about it.
+        """
         bucket_name = bucket["Name"]
         try:
             region = self._bucket_region(bucket)
             # Client in the bucket's region: avoids 301 redirects.
             s3_client = self._client("s3", region)
             bucket_block = self._bucket_public_access_block(s3_client, bucket_name)
-            effective = effective_public_access_block(account_block, bucket_block)
-            if is_fully_blocked(effective):
-                return True, None
+        except (ClientError, BotoCoreError) as error:
+            self.handle_resource_error(CHECK_S3, bucket_name, error)
+            return False, []
+        effective = effective_public_access_block(account_block or {}, bucket_block)
+        if is_fully_blocked(effective):
+            return True, []
+
+        resource = f"S3 bucket: {bucket_name} [{region}]"
+        account_note = (
+            " The account's Block Public Access could not be read: if all 4 "
+            "options are on there, the bucket is not exposed."
+            if account_block is None
+            else ""
+        )
+        findings: list[Finding] = []
+        policy_public: bool | None = None
+        try:
             policy_public = self._bucket_policy_is_public(s3_client, bucket_name)
-            if policy_public and not effective["RestrictPublicBuckets"]:
-                return True, self._finding(
+        except (ClientError, BotoCoreError) as error:
+            self.handle_resource_error(CHECK_S3, bucket_name, error)
+        if policy_public and not effective["RestrictPublicBuckets"]:
+            findings.append(
+                self._finding(
                     "s3-public-policy",
                     bucket_name,
                     Severity.CRITICAL,
                     "S3",
-                    f"S3 bucket: {bucket_name} [{region}]",
-                    "The bucket is public through its bucket policy.",
+                    resource,
+                    "The bucket is public through its bucket policy." + account_note,
                     "Remove the statements with Principal \"*\" from the policy or "
                     "restrict them with conditions, and enable Block Public Access.",
                 )
-            description = (
-                "The bucket does not block public access (Block Public Access "
-                "is incomplete on both the bucket and the account)."
             )
-            if policy_public:
-                description += (
-                    " Its policy is public: RestrictPublicBuckets blocks access "
-                    "today, but the bucket is exposed if it is turned off."
-                )
-            return True, self._finding(
+
+        policy_note = (
+            " Its policy is public: RestrictPublicBuckets blocks access "
+            "today, but the bucket is exposed if it is turned off."
+            if policy_public and effective["RestrictPublicBuckets"]
+            else ""
+        )
+        acl_unreadable = False
+        if not effective["IgnorePublicAcls"]:
+            try:
+                grants = public_acl_grants(s3_client.get_bucket_acl(Bucket=bucket_name))
+            except (ClientError, BotoCoreError) as error:
+                self.handle_resource_error(CHECK_S3, f"{bucket_name} (ACL)", error)
+                acl_unreadable = True
+            else:
+                if grants:
+                    who = " and ".join(
+                        f"{group} ({', '.join(permissions)})"
+                        for group, permissions in grants.items()
+                    )
+                    findings.append(
+                        self._finding(
+                            "s3-public-acl",
+                            bucket_name,
+                            Severity.CRITICAL,
+                            "S3",
+                            resource,
+                            f"The bucket is public through its ACL: it gives access to {who}."
+                            + account_note
+                            + policy_note,
+                            "Remove the public grants from the bucket ACL and enable "
+                            "Block Public Access (IgnorePublicAcls cancels them at once).",
+                        )
+                    )
+
+        if policy_public is None:
+            return bool(findings), findings
+        if findings:
+            return True, findings
+        description = (
+            "The bucket does not block public access (Block Public Access "
+            "is incomplete on both the bucket and the account)."
+        ) + policy_note
+        if acl_unreadable:
+            description += " Its ACL could not be read, so it may already be public."
+        return True, [
+            self._finding(
                 "s3-public-access-block",
                 bucket_name,
                 Severity.MEDIUM,
                 "S3",
-                f"S3 bucket: {bucket_name} [{region}]",
+                resource,
                 description,
                 "Enable the 4 Block Public Access options on the account "
                 "or on the bucket.",
             )
-        except (ClientError, BotoCoreError) as error:
-            self.handle_resource_error(CHECK_S3, bucket_name, error)
-            return False, None
+        ]
 
     @staticmethod
     def _bucket_public_access_block(

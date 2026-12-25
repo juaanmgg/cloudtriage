@@ -17,6 +17,7 @@ CATALOG_FILE = "checks.json"
 # severity, direct Internet exposure first and missing controls after.
 CHECK_IDS: tuple[str, ...] = (
     "s3-public-policy",
+    "s3-public-acl",
     "container-public",
     "rds-snapshot-public",
     "ebs-snapshot-public",

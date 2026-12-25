@@ -14,6 +14,23 @@
     "docs_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
     "cis": "CIS AWS Foundations 3.0.0 · 2.1.4"
   },
+  "s3-public-acl": {
+    "title": "S3 bucket open to the public through its access control list (ACL)",
+    "impact": "The bucket's ACL gives access to everyone on the internet or to every AWS account in the world. Depending on the permission, strangers can list the files, upload or overwrite them, or change who has access.",
+    "console_steps": [
+      "Open the S3 console, select the bucket and go to the Permissions tab.",
+      "Under Block public access (bucket settings), turn on all four options and save: this cancels the public ACL at once.",
+      "Under Access control list (ACL), remove the permissions of Everyone (public access) and Authenticated users group. Note any other permission first: the put-bucket-acl command below removes them all.",
+      "If nothing else needs ACLs, set Object Ownership to Bucket owner enforced to disable them."
+    ],
+    "cli": [
+      "aws s3api get-bucket-acl --bucket <bucket>",
+      "aws s3api put-public-access-block --bucket <bucket> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+      "aws s3api put-bucket-acl --bucket <bucket> --acl private"
+    ],
+    "docs_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/acl-overview.html",
+    "cis": "CIS AWS Foundations 3.0.0 · 2.1.4"
+  },
   "container-public": {
     "title": "Azure blob container readable by anyone",
     "impact": "Anyone who knows or guesses the URL can download every file in this container without signing in.",
