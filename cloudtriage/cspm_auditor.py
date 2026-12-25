@@ -1015,8 +1015,8 @@ class AWSSecurityAuditor(BaseAuditor):
 
         resource = f"S3 bucket: {bucket_name} [{region}]"
         account_note = (
-            " The account's Block Public Access could not be read: if it is on, "
-            "the bucket is not exposed."
+            " The account's Block Public Access could not be read: if all 4 "
+            "options are on there, the bucket is not exposed."
             if account_block is None
             else ""
         )
