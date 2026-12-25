@@ -91,7 +91,7 @@ def test_json_reporter_writes_metadata_findings_and_errors(tmp_path):
         "providers": ["AWS"],
         "regions": ["eu-west-1", "us-east-1"],
         "azure_subscriptions": [],
-        "grade": "C",
+        "grade": "C*",
         "hidden_findings": 0,
     }
     finding = payload["findings"][0]

@@ -142,7 +142,7 @@ even with no findings.
   out, a last `INFO` row with id `cloudtriage-hidden-findings` says how many.
 - **PDF:** findings coloured by severity, then a section with anything that couldn't be audited.
 - **JSON:** an object with `metadata`, `findings` and `errors`. `metadata.grade` is the overall
-  grade (if `errors` isn't empty, it only covers what could be audited) and
+  grade, with the same asterisk as in HTML if something could not be audited (`A*`), and
   `metadata.hidden_findings` how many findings `--min-severity` left out. Finding ids are stable
   across runs (for example `aws-open-ssh-eu-west-1-sg-0123456789abcdef0`), so you can diff two audits.
 

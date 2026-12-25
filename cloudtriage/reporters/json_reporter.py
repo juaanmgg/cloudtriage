@@ -21,7 +21,7 @@ class JSONReporter(BaseReporter):
         payload = {
             "metadata": {
                 **report.metadata.to_dict(),
-                "grade": report_grade(report),
+                "grade": report_grade(report) + ("*" if report.errors else ""),
                 "hidden_findings": len(report.hidden),
             },
             "findings": [self._serialize(finding) for finding in report.findings],

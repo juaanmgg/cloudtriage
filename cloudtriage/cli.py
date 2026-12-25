@@ -82,8 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=Severity.INFO.value,
         metavar=SEVERITY_METAVAR,
         help=(
-            "Minimum severity included in the reports (default: INFO, that "
-            "is, every finding)."
+            "Lowest severity listed in the reports (default: INFO, that is, "
+            "every finding). The grade always counts every finding."
         ),
     )
     parser.add_argument(

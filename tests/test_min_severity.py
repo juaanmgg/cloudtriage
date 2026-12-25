@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from cloudtriage import cli
-from cloudtriage.core.models import CloudProvider, Finding, Severity
+from cloudtriage.core.models import CloudProvider, Finding, ScanError, Severity
 from cloudtriage.reporters.pdf_reporter import FPDF
 
 NOTICE_HIGH = "5 findings are not listed because of --min-severity (HIGH: 5)."
@@ -28,12 +28,14 @@ def finding(severity, index=0):
     )
 
 
-def run(tmp_path, report_format, severities, *args):
+def run(tmp_path, report_format, severities, *args, errors=()):
     """Ejecuta la CLI con esos hallazgos y devuelve la ruta del informe."""
     outcome = cli.AuditOutcome(
         findings=[finding(s, i) for i, s in enumerate(severities)],
+        errors=list(errors),
         providers=[CloudProvider.AWS],
-        checks_run=1,
+        checks_run=2,
+        checks_failed=len(errors),
     )
     with patch("cloudtriage.cli.run_audits", return_value=outcome):
         code = cli.main(["--format", report_format, "--output-dir", str(tmp_path), *args])
@@ -45,13 +47,13 @@ def html(tmp_path, severities, *args):
     return run(tmp_path, "html", severities, *args).read_text(encoding="utf-8")
 
 
-def metadata(tmp_path, severities, *args):
-    path = run(tmp_path, "json", severities, *args)
+def metadata(tmp_path, severities, *args, **kwargs):
+    path = run(tmp_path, "json", severities, *args, **kwargs)
     return json.loads(path.read_text(encoding="utf-8"))["metadata"]
 
 
-def rows(tmp_path, severities, *args):
-    path = run(tmp_path, "csv", severities, *args)
+def rows(tmp_path, severities, *args, **kwargs):
+    path = run(tmp_path, "csv", severities, *args, **kwargs)
     with path.open(encoding="utf-8", newline="") as report_file:
         return list(csv.DictReader(report_file))
 
@@ -75,6 +77,7 @@ def pdf_texts(tmp_path, severities, *args):
 
 ONLY_CRITICAL = ("--min-severity", "CRITICAL")
 FIVE_HIGH = [Severity.HIGH] * 5
+PARTIAL = ScanError(CloudProvider.AWS, "public-s3", "bucket-x", "AccessDenied")
 
 
 def test_html_grade_counts_hidden_findings(tmp_path):
@@ -82,7 +85,7 @@ def test_html_grade_counts_hidden_findings(tmp_path):
 
     assert 'class="grade grade-D"' in page
     assert NOTICE_HIGH in page
-    assert "The grade counts them." in page
+    assert "The grade counts every finding, listed or not." in page
     assert "No problems found" not in page
     assert "No findings at the selected severity or above." in page
     assert "user-0" not in page
@@ -96,11 +99,19 @@ def test_html_lists_the_visible_ones_and_says_what_is_hidden(tmp_path):
     assert "3 findings are not listed because of --min-severity (HIGH: 1, LOW: 2)." in page
     assert "user-0" in page
     assert "user-1" not in page
+    # Los títulos no prometen una lista completa.
+    assert "Listed findings" in page
+    assert "Listed fixes, step by step" in page
+    assert "All findings" not in page
+    assert "Every fix" not in page
 
 
 @pytest.mark.parametrize("args", [(), ("--min-severity", "HIGH")])
 def test_nothing_is_said_when_nothing_is_hidden(tmp_path, args):
-    assert "--min-severity" not in html(tmp_path, FIVE_HIGH, *args)
+    page = html(tmp_path, FIVE_HIGH, *args)
+    assert "--min-severity" not in page
+    assert "All findings" in page
+    assert "Every fix, step by step" in page
     assert len(rows(tmp_path, FIVE_HIGH, *args)) == 5
     assert not any("--min-severity" in text for text in pdf_texts(tmp_path, FIVE_HIGH, *args))
 
@@ -127,6 +138,25 @@ def test_json_metadata_has_the_grade_and_the_hidden_count(
     data = metadata(tmp_path, severities, *args)
 
     assert (data["grade"], data["hidden_findings"]) == (grade, hidden)
+
+
+@pytest.mark.parametrize("severities, grade", [([], "A*"), (FIVE_HIGH, "D*")])
+def test_json_grade_has_the_asterisk_of_an_incomplete_audit(tmp_path, severities, grade):
+    """Una A de una auditoría incompleta no puede pasar por una A."""
+    assert metadata(tmp_path, severities, errors=[PARTIAL])["grade"] == grade
+
+
+def test_pdf_with_listed_and_hidden_findings(tmp_path):
+    texts = pdf_texts(tmp_path, [Severity.CRITICAL, *FIVE_HIGH], *ONLY_CRITICAL)
+
+    assert NOTICE_HIGH in texts
+    assert any("user-0" in text for text in texts)
+
+
+def test_csv_notice_row_with_partial_errors(tmp_path):
+    [notice] = rows(tmp_path, FIVE_HIGH, *ONLY_CRITICAL, errors=[PARTIAL])
+
+    assert notice["id"] == "cloudtriage-hidden-findings"
 
 
 def test_pdf_says_how_many_are_hidden(tmp_path):

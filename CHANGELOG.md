@@ -43,7 +43,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The JSON report has two new `metadata` fields: `grade` (A to F) and
+- The JSON report has two new `metadata` fields: `grade` (A to F, with an
+  asterisk if something could not be audited, such as `A*`) and
   `hidden_findings`, the number of findings left out by `--min-severity`.
 - With `--min-severity`, the CSV report ends with an `INFO` row
   (`cloudtriage-hidden-findings`) when findings were left out. Without that

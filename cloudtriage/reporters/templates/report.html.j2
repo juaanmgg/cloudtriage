@@ -117,7 +117,7 @@
 {% endif %}
 
 {% if fixes %}
-<h2>{{ t.all_fixes }}</h2>
+<h2>{{ t.listed_fixes if hidden else t.all_fixes }}</h2>
 {% for fix in fixes %}
 {% set info = infos[fix.check_id] %}
 <section class="fix" id="fix-{{ loop.index }}">
@@ -153,7 +153,7 @@
 </section>
 {% endfor %}
 
-<h2>{{ t.all_findings }}</h2>
+<h2>{{ t.listed_findings if hidden else t.all_findings }}</h2>
 <table>
   <thead><tr><th>{{ t.col_severity }}</th><th>{{ t.col_resource }}</th><th>{{ t.col_detail }}</th><th>{{ t.col_id }}</th></tr></thead>
   <tbody>
