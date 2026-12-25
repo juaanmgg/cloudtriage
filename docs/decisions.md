@@ -5,6 +5,8 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | En un NSG, un Deny solo anula un Allow si él solo cubre todos sus orígenes, destinos y puertos de origen. Varios Deny parciales no se suman. Aprobado por Juan. | Un Deny para una IP deja expuestas las demás, y el puerto de origen lo elige quien se conecta. Ante la duda se avisa. |
+| 2026-12 | En un NSG, un Deny a `VirtualNetwork` cubre las IP privadas, pero no un Allow a cualquier destino. Aprobado por Juan. | Con Floating IP en un balanceador, el paquete llega con la IP pública, que no está en esa etiqueta. Ante la duda se avisa, aunque sin Floating IP sea un falso positivo. |
 | 2026-12 | `s3-public-acl` es CRITICAL con cualquier permiso para `AllUsers` o `AuthenticatedUsers`, salvo con `IgnorePublicAcls`. Las ACL de cada objeto no se revisan. Aprobado por Juan. | `AuthenticatedUsers` es cualquier cuenta de AWS del mundo, no la propia. Revisar objeto a objeto exigiría millones de llamadas. |
 | 2026-12 | Bandit revisa el producto (`cloudtriage/` y `main.py`) y gitleaks todo el historial. Única exclusión: B104 en la línea de `INTERNET_SOURCES`. | La herramienta se ejecuta con credenciales de clientes y el repo es público. Ese B104 es un falso positivo: `0.0.0.0` se compara con reglas auditadas, no abre ningún puerto. |
 | 2026-12 | La cobertura mide solo `cloudtriage/`, con ramas: mínimo 97 % (hoy 98,2 %) y 90 % en las líneas cambiadas de cada PR. | El 85 % anterior contaba los propios tests y podía bajar mucho sin avisar. El segundo umbral evita que el código nuevo sin tests se esconda en la media. |
