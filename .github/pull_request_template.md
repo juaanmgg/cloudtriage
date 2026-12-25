@@ -4,9 +4,7 @@
 
 ## Cómo se ha probado
 
-- [ ] `ruff check .`
-- [ ] `mypy .`
-- [ ] `pytest --cov=. --cov-fail-under=85`
+- [ ] `python -m scripts.verify` (ruff, mypy, pytest con cobertura y pip-audit)
 
 ## Impacto para el usuario
 

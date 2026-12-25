@@ -44,9 +44,9 @@ Un check de cuenta (no de recurso) usa el id de cuenta como `resource-id`: `aws-
 
 ## 5. Verificación
 ```bash
-ruff check . && mypy . && pytest --cov=. --cov-fail-under=85
+python -m scripts.verify
 ```
-Los tres deben pasar. Commit: `feat(<proveedor>): añadir check <check-id>`.
+Debe terminar en `PASS`. Commit: `feat(<proveedor>): añadir check <check-id>`.
 
 ## 6. Entrega
 Resume para el usuario: qué detecta, la matriz de severidad, los permisos nuevos y los casos límite que decidiste. Así podrá revisar el criterio, no solo el código.

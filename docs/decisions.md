@@ -5,6 +5,8 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | Un solo comando de verificación, `python -m scripts.verify`, en local y en el CI. Incluye `pip-audit`. | «Pasa en local» y «pasa en el CI» significan lo mismo, en Linux y en Windows. |
+| 2026-12 | Se acepta CVE-2026-137940 (`pillow` ≤ 13.0.0) hasta el 31-01-2027. Aprobado por Juan. | No hay versión corregida y el fallo está en `ImageMath`, que ni cloudtriage ni `fpdf2` usan. Al caducar, la verificación falla hasta que se revise. |
 | 2026-12 | Fase C (aprobada por Juan): 12 checks con las severidades del plan. CRITICAL para lo expuesto a internet (claves de root, puertos de bases de datos, NSG con SSH/RDP, snapshots públicos, firewall de SQL abierto a todo); HIGH/MEDIUM según el matiz; LOW para controles de detección o de higiene (GuardDuty, cifrado de EBS por defecto, política de contraseñas). | Mismo criterio que SSH/RDP: la severidad mide la exposición directa, no la importancia del servicio. |
 | 2026-12 | Sin check de Defender for Cloud. | Activar sus planes cuesta dinero por recurso; un aviso que empuja a pagar resta credibilidad a un informe de «cero ruido». |
 | 2026-12 | Claves de acceso: aviso a los 90 días sin rotar o sin usar (CIS pide 45 para las sin usar). | Evita avisar de claves que se usan una vez al mes. |

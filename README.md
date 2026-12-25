@@ -205,7 +205,7 @@ To set up the role:
 
 ```bash
 pip install -r requirements-dev.txt
-ruff check . && mypy . && pytest --cov=. --cov-fail-under=85
+python -m scripts.verify   # ruff, mypy, pytest with coverage and pip-audit, as in CI
 ```
 
 Tests never reach a real cloud (mocks, `Stubber` and `moto`). Before a release, the
