@@ -20,7 +20,7 @@
     "console_steps": [
       "Open the S3 console, select the bucket and go to the Permissions tab.",
       "Under Block public access (bucket settings), turn on all four options and save: this cancels the public ACL at once.",
-      "Under Access control list (ACL), remove the permissions of Everyone (public access) and Authenticated users group.",
+      "Under Access control list (ACL), remove the permissions of Everyone (public access) and Authenticated users group. Note any other permission first: the put-bucket-acl command below removes them all.",
       "If nothing else needs ACLs, set Object Ownership to Bucket owner enforced to disable them."
     ],
     "cli": [

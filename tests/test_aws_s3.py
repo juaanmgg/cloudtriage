@@ -408,6 +408,35 @@ def test_unreadable_acl_is_a_partial_error_and_keeps_the_medium(fake_session):
     assert [(e.check, e.resource) for e in auditor.errors] == [("public-s3", "web (ACL)")]
 
 
+@pytest.mark.parametrize("exposure", [{"acl": [(ALL_USERS, "READ")]}, {"public": True}])
+def test_critical_says_when_the_account_block_is_unknown(fake_session, exposure):
+    """Si no se puede leer el ajuste de cuenta, no se afirma que el bucket está expuesto."""
+    bucket = {"name": "web", "region": "eu-west-1", **exposure}
+    setup_s3(fake_session, account_block=client_error("AccessDenied"), buckets=[bucket])
+
+    auditor, [finding] = run(fake_session)
+
+    assert finding.severity.value == "CRITICAL"
+    assert "account's Block Public Access could not be read" in finding.description
+    assert [e.resource for e in auditor.errors] == [f"account/{ACCOUNT_ID}"]
+
+
+def test_public_acl_also_mentions_a_public_policy_held_back(fake_session):
+    bucket = {
+        "name": "web",
+        "region": "eu-west-1",
+        "block": {**NONE, "RestrictPublicBuckets": True},
+        "public": True,
+        "acl": [(ALL_USERS, "READ")],
+    }
+    setup_s3(fake_session, buckets=[bucket])
+
+    _, [finding] = run(fake_session)
+
+    assert finding.id == "aws-s3-public-acl-web"
+    assert "RestrictPublicBuckets blocks access today" in finding.description
+
+
 def test_unreadable_policy_does_not_hide_a_public_acl(fake_session):
     setup_s3(
         fake_session,

@@ -8,13 +8,13 @@ flagged.
 > **Use an empty sandbox account and subscription, never one with real data.**
 > Terraform needs write permissions; cloudtriage itself still runs read-only.
 > The "public" resources hold nothing: the open security groups have no instances and
-> the public bucket and container are empty.
+> the public buckets and container are empty.
 
 ## What you need
 
 - Terraform 1.9 or later.
 - AWS: a normal account (AWS Academy / Educate sandboxes don't allow creating IAM users)
-  with **account-level S3 Block Public Access turned off**, otherwise the public bucket
+  with **account-level S3 Block Public Access turned off**, otherwise the public buckets
   cannot be created. Credentials with write access for Terraform, and a read-only
   `SecurityAudit` identity for cloudtriage.
 - Azure: any subscription, Azure for Students included. Pass a `location` your

@@ -860,7 +860,7 @@ class AWSSecurityAuditor(BaseAuditor):
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             for audited, findings in executor.map(
                 lambda bucket: self._check_bucket_public_access(
-                    bucket, account_block or {}
+                    bucket, account_block
                 ),
                 buckets,
             ):
@@ -991,9 +991,12 @@ class AWSSecurityAuditor(BaseAuditor):
         return bucket_region_from_location(location.get("LocationConstraint"))
 
     def _check_bucket_public_access(
-        self, bucket: dict[str, Any], account_block: dict[str, bool]
+        self, bucket: dict[str, Any], account_block: dict[str, bool] | None
     ) -> tuple[bool, list[Finding]]:
         """Return ``(audited, findings)`` for one bucket.
+
+        ``account_block`` is None when the account setting could not be read;
+        a CRITICAL finding then says that it might cancel the exposure.
 
         ``audited`` is False when a partial error left nothing to say about it.
         """
@@ -1006,11 +1009,17 @@ class AWSSecurityAuditor(BaseAuditor):
         except (ClientError, BotoCoreError) as error:
             self.handle_resource_error(CHECK_S3, bucket_name, error)
             return False, []
-        effective = effective_public_access_block(account_block, bucket_block)
+        effective = effective_public_access_block(account_block or {}, bucket_block)
         if is_fully_blocked(effective):
             return True, []
 
         resource = f"S3 bucket: {bucket_name} [{region}]"
+        account_note = (
+            " The account's Block Public Access could not be read: if it is on, "
+            "the bucket is not exposed."
+            if account_block is None
+            else ""
+        )
         findings: list[Finding] = []
         policy_public: bool | None = None
         try:
@@ -1025,12 +1034,18 @@ class AWSSecurityAuditor(BaseAuditor):
                     Severity.CRITICAL,
                     "S3",
                     resource,
-                    "The bucket is public through its bucket policy.",
+                    "The bucket is public through its bucket policy." + account_note,
                     "Remove the statements with Principal \"*\" from the policy or "
                     "restrict them with conditions, and enable Block Public Access.",
                 )
             )
 
+        policy_note = (
+            " Its policy is public: RestrictPublicBuckets blocks access "
+            "today, but the bucket is exposed if it is turned off."
+            if policy_public and effective["RestrictPublicBuckets"]
+            else ""
+        )
         acl_unreadable = False
         if not effective["IgnorePublicAcls"]:
             try:
@@ -1051,7 +1066,9 @@ class AWSSecurityAuditor(BaseAuditor):
                             Severity.CRITICAL,
                             "S3",
                             resource,
-                            f"The bucket is public through its ACL: it gives access to {who}.",
+                            f"The bucket is public through its ACL: it gives access to {who}."
+                            + account_note
+                            + policy_note,
                             "Remove the public grants from the bucket ACL and enable "
                             "Block Public Access (IgnorePublicAcls cancels them at once).",
                         )
@@ -1064,12 +1081,7 @@ class AWSSecurityAuditor(BaseAuditor):
         description = (
             "The bucket does not block public access (Block Public Access "
             "is incomplete on both the bucket and the account)."
-        )
-        if policy_public:
-            description += (
-                " Its policy is public: RestrictPublicBuckets blocks access "
-                "today, but the bucket is exposed if it is turned off."
-            )
+        ) + policy_note
         if acl_unreadable:
             description += " Its ACL could not be read, so it may already be public."
         return True, [

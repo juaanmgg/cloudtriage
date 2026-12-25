@@ -12,7 +12,9 @@ project uses [Semantic Versioning](https://semver.org/).
   everyone or to every AWS account. Such a bucket used to be reported only as
   `s3-public-access-block` (MEDIUM), so `--fail-on-severity` may now fail where
   it did not. New read-only call: `s3:GetBucketAcl` (in `SecurityAudit`). If it
-  is denied, the bucket keeps its MEDIUM finding and the gap is reported.
+  is denied, the gap is reported and the other S3 findings do not change.
+- `s3-public-policy` and `s3-public-acl` now say so when the account's Block
+  Public Access could not be read, since it might cancel the exposure.
 - New checks `ebs-snapshot-public` and `rds-snapshot-public` (CRITICAL): an
   EBS, RDS or Aurora snapshot that any AWS account can restore, in every
   enabled region. Snapshots shared with specific accounts are not reported.
