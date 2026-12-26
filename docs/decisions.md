@@ -5,6 +5,9 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | `metadata.grade` del JSON lleva el mismo asterisco que el HTML si algo no se pudo auditar (`A*`). | Con todos los checks fallidos saldría una A: quien compare con `"A"` no debe darla por buena. |
+| 2026-12 | `--min-severity` filtra lo que se lista, no la nota: la nota cuenta todos los hallazgos y cada informe dice cuántos no lista. El JSON lleva los dos datos en `metadata`. Aprobado por Juan. | Con 5 HIGH ocultos salía una A y «No problems found»: justo la falsa tranquilidad que la herramienta debe evitar. |
+| 2026-12 | En el CSV, ese aviso es una última fila INFO con id `cloudtriage-hidden-findings`. Aprobado por Juan. | Se ve en Excel y no cambia las columnas. Un fichero aparte se pierde y un comentario rompe los lectores de CSV. |
 | 2026-12 | En un NSG, un Deny solo anula un Allow si él solo cubre todos sus orígenes, destinos y puertos de origen. Varios Deny parciales no se suman. Aprobado por Juan. | Un Deny para una IP deja expuestas las demás, y el puerto de origen lo elige quien se conecta. Ante la duda se avisa. |
 | 2026-12 | En un NSG, un Deny a `VirtualNetwork` cubre las IP privadas, pero no un Allow a cualquier destino. Aprobado por Juan. | Con Floating IP en un balanceador, el paquete llega con la IP pública, que no está en esa etiqueta. Ante la duda se avisa, aunque sin Floating IP sea un falso positivo. |
 | 2026-12 | `s3-public-acl` es CRITICAL con cualquier permiso para `AllUsers` o `AuthenticatedUsers`, salvo con `IgnorePublicAcls`. Las ACL de cada objeto no se revisan. Aprobado por Juan. | `AuthenticatedUsers` es cualquier cuenta de AWS del mundo, no la propia. Revisar objeto a objeto exigiría millones de llamadas. |
