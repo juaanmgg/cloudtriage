@@ -58,7 +58,8 @@ project uses [Semantic Versioning](https://semver.org/).
   already audited, list the gap as an error, and the exit code is 2 (or 1 if
   `--fail-on-severity` was reached).
 - An AWS SSO, `aws login` or assumed-role session (also with MFA) that expired or
-  can't be renewed is now a credential error, so nothing is audited. It used to show up as a list of partial errors.
+  can't be renewed is now a credential error. It used to show up as a list of partial
+  errors, with exit code 0 if any check had finished.
 - When every check fails, the reports no longer show a grade or say "No problems
   found": they say that nothing could be audited.
 - `--min-severity` no longer improves the grade: it counts every finding, listed
