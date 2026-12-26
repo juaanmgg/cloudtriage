@@ -60,6 +60,8 @@ project uses [Semantic Versioning](https://semver.org/).
 - An AWS SSO, `aws login` or assumed-role session (also with MFA) that expired or
   can't be renewed is now a credential error. It used to show up as a list of partial
   errors, with exit code 0 if any check had finished.
+- What was read in a region or subscription before it failed is now reported, next
+  to the error. It used to be dropped, and the check could count as failed.
 - When every check fails, the reports no longer show a grade or say "No problems
   found": they say that nothing could be audited.
 - `--min-severity` no longer improves the grade: it counts every finding, listed

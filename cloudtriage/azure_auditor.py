@@ -442,24 +442,22 @@ class AzureSecurityAuditor(BaseAuditor):
         failed = 0
         for subscription_id in self.subscription_ids:
             LOGGER.info("Auditing network security groups in %s...", subscription_id)
+            read = False
             try:
                 client = self._network_client_factory(self.credential, subscription_id)
-                groups = list(client.network_security_groups.list_all())
+                for group in client.network_security_groups.list_all():
+                    read = True
+                    try:
+                        yield from self._nsg_findings(subscription_id, group)
+                    except ResourceAccessError as error:
+                        self.handle_resource_error(
+                            CHECK_NSG, f"{subscription_id}/{group.name}", error
+                        )
             except (AzureError, ResourceAccessError) as error:
-                failed += 1
+                failed += not read
                 self.handle_resource_error(
                     CHECK_NSG, f"subscription/{subscription_id}", error
                 )
-                continue
-            for group in groups:
-                try:
-                    findings = list(self._nsg_findings(subscription_id, group))
-                except ResourceAccessError as error:
-                    self.handle_resource_error(
-                        CHECK_NSG, f"{subscription_id}/{group.name}", error
-                    )
-                    continue
-                yield from findings
         if failed == len(self.subscription_ids):
             raise ResourceAccessError("No subscription could be audited.")
 

@@ -375,6 +375,32 @@ def test_network_errors_are_not_authentication_errors():
     assert isinstance(aws_auditor().translate_error(error), ResourceAccessError)
 
 
+@pytest.mark.parametrize(
+    "code", ["IncompleteSignature", "MissingAuthenticationToken", "InvalidToken", "CodigoNuevo"]
+)
+def test_any_other_sts_rejection_means_invalid_credentials(code):
+    """Una clave mal copiada no puede acabar en una auditoría con código 0."""
+    auditor = aws_auditor()
+
+    with (
+        patch.object(auditor, "_client", side_effect=client_error(code, "GetCallerIdentity")),
+        pytest.raises(AuthenticationError, match=code),
+    ):
+        auditor.check_credentials()
+
+
+def test_an_sts_server_error_does_not_mean_invalid_credentials():
+    auditor = aws_auditor()
+    error = client_error("CodigoNuevo", "GetCallerIdentity")
+    error.response["ResponseMetadata"] = {"HTTPStatusCode": 503}
+
+    with (
+        patch.object(auditor, "_client", side_effect=error),
+        pytest.raises(ResourceAccessError),
+    ):
+        auditor.check_credentials()
+
+
 @pytest.mark.parametrize("code", ["AccessDenied", "ServiceUnavailable", "Throttling"])
 def test_a_refused_sts_call_does_not_mean_invalid_credentials(code):
     """La política de un endpoint de VPC puede cerrar STS y no el resto."""

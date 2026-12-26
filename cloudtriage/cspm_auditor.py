@@ -48,8 +48,18 @@ AWS_CLIENT_CONFIG = Config(
     read_timeout=10,
     retries={"max_attempts": 3, "mode": "adaptive"},
 )
-# Error codes that mean invalid or expired credentials in any service: they
-# abort the audit instead of being recorded as a partial error.
+# Answers of STS that say nothing about the credentials (a policy or a busy
+# service). Any other rejection means that they are not valid.
+STS_REFUSAL_CODES = frozenset(
+    {
+        "AccessDenied",
+        "InternalFailure",
+        "RequestLimitExceeded",
+        "ServiceUnavailable",
+        "Throttling",
+        "ThrottlingException",
+    }
+)
 # Calls botocore makes to get or renew a session: the auditor never makes them.
 AWS_SESSION_OPERATIONS = frozenset(
     {
@@ -61,6 +71,8 @@ AWS_SESSION_OPERATIONS = frozenset(
         "GetRoleCredentials",
     }
 )
+# Error codes that mean invalid or expired credentials in any service: they
+# stop the audit instead of being recorded as a partial error.
 AWS_AUTH_ERROR_CODES = frozenset(
     {
         "ExpiredToken",
@@ -201,6 +213,12 @@ def parse_report_date(value: str) -> datetime | None:
 def error_code(error: ClientError) -> str:
     """Return the AWS error code of a ClientError."""
     return str(error.response.get("Error", {}).get("Code", ""))
+
+
+def is_sts_refusal(error: ClientError) -> bool:
+    """True if STS refused or failed the call without judging the credentials."""
+    status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+    return status >= 500 or error_code(error) in STS_REFUSAL_CODES
 
 
 def parse_regions(value: str | None) -> list[str] | None:
@@ -372,9 +390,10 @@ class AWSSecurityAuditor(BaseAuditor):
             translated = self.translate_error(error)
             if isinstance(translated, AuthenticationError):
                 raise translated from error
-            raise ResourceAccessError(
-                f"Could not validate the AWS credentials: {error}"
-            ) from error
+            message = f"Could not validate the AWS credentials: {error}"
+            if isinstance(error, ClientError) and not is_sts_refusal(error):
+                raise AuthenticationError(message) from error
+            raise ResourceAccessError(message) from error
 
     def check_iam_mfa(self) -> Iterator[Finding]:
         """Yield console users and the root account without MFA.

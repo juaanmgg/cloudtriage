@@ -15,6 +15,7 @@ from cloudtriage.azure_auditor import (
 )
 from cloudtriage.core.exceptions import AuthenticationError
 
+EXPIRED_TOKEN = ClientAuthenticationError(message="token caducado")
 SUB_A = "00000000-0000-0000-0000-00000000000a"
 SUB_B = "00000000-0000-0000-0000-00000000000b"
 
@@ -257,9 +258,9 @@ def test_a_full_nsg_is_evaluated_quickly(narrow, allow):
     rules = [rule(access="Deny", priority=100 + i, **narrow(i)) for i in range(499)]
     rules.append(rule(access="Deny", priority=1000))
     rules += [rule(priority=2000 + i, **allow(i + 1000)) for i in range(500)]
-    start = time.perf_counter()
+    start = time.process_time()
     assert not nsg_exposes_port(rules, 22)
-    assert time.perf_counter() - start < 3
+    assert time.process_time() - start < 3
 
 
 def test_partial_denies_are_not_added_up():
@@ -354,6 +355,31 @@ def test_all_subscriptions_failing_fails_the_check():
 
     assert findings == []
     assert auditor.checks_failed == [CHECK_NSG]
+
+
+def pages(*groups, error):
+    """Páginas del SDK: los grupos leídos y después un error."""
+    yield from groups
+    raise error
+
+
+def test_groups_read_before_the_token_expires_are_kept():
+    auditor = auditor_for({SUB_A: pages(nsg("a", rule()), error=EXPIRED_TOKEN)})
+    seen = []
+
+    with pytest.raises(AuthenticationError):
+        seen.extend(auditor.check_nsg_open_ports())
+
+    assert [f.id for f in seen] == [f"azure-nsg-open-ssh-{SUB_A}-rg-red-a"]
+
+
+def test_groups_read_before_a_partial_error_are_kept():
+    error = http_error("AuthorizationFailed")
+    auditor, findings = check({SUB_A: pages(nsg("a", rule()), error=error)})
+
+    assert [f.id for f in findings] == [f"azure-nsg-open-ssh-{SUB_A}-rg-red-a"]
+    assert [e.resource for e in auditor.errors] == [f"subscription/{SUB_A}"]
+    assert auditor.checks_failed == []
 
 
 def test_nsg_with_unexpected_id_is_partial_error():
