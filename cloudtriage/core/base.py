@@ -4,15 +4,19 @@ import logging
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Iterator
-from typing import ClassVar
+from concurrent.futures import ThreadPoolExecutor
+from typing import ClassVar, TypeVar
 
-from .exceptions import CSPMError, ResourceAccessError
+from .exceptions import AuthenticationError, CSPMError, ResourceAccessError
 from .models import CloudProvider, Finding, ScanError
 
 LOGGER = logging.getLogger(__name__)
 
 # Resource used in a ScanError when a whole check fails.
 WHOLE_CHECK = "*"
+MAX_WORKERS = 10
+
+Item = TypeVar("Item")
 
 
 class BaseAuditor(ABC):
@@ -100,6 +104,40 @@ class BaseAuditor(ABC):
         except Exception as error:  # noqa: BLE001 - filtered by translate_error
             translated = self._translate_or_raise(error)
             self.mark_check_failed(check, str(translated))
+
+    def run_parallel(
+        self, audit: Callable[[Item], Iterable[Finding]], items: Iterable[Item]
+    ) -> Iterator[tuple[Item, list[Finding], Exception | None]]:
+        """Run ``audit(item)`` in several threads and yield the results in order.
+
+        Each result is ``(item, findings, error)``: if the audit of an item
+        fails, ``findings`` has what it found before. An authentication error is
+        raised last, so that what the other threads already read is not lost.
+        """
+
+        def collect(item: Item) -> tuple[Item, list[Finding], Exception | None]:
+            findings: list[Finding] = []
+            try:
+                for finding in audit(item):
+                    findings.append(finding)  # noqa: PERF402 - kept if it fails
+            except Exception as error:  # noqa: BLE001 - returned to the caller
+                return item, findings, error
+            return item, findings, None
+
+        stop: AuthenticationError | None = None
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            for item, findings, error in executor.map(collect, items):
+                fatal = error if error is None else self._authentication_error(error)
+                stop = stop or fatal
+                yield item, findings, None if fatal else error
+        if stop is not None:
+            raise stop
+
+    def _authentication_error(self, error: Exception) -> AuthenticationError | None:
+        translated = (
+            error if isinstance(error, CSPMError) else self.translate_error(error)
+        )
+        return translated if isinstance(translated, AuthenticationError) else None
 
     def _translate_or_raise(self, error: Exception) -> ResourceAccessError:
         if isinstance(error, ResourceAccessError):

@@ -76,8 +76,8 @@ Para añadir uno, usa la skill `.claude/skills/cspm-nuevo-check`.
   `CHECK_IDS` y una entrada en `checks.json`).
 - Formato del id: `aws-<check-id>-<resource-id>` / `azure-<check-id>-<...>`.
   Debe ser **estable y único** (incluye la región o la suscripción si hace falta), porque es la clave entre ejecuciones.
-- Los recursos regionales de AWS recorren `self.resolve_regions()` en paralelo
-  (`ThreadPoolExecutor`, `MAX_WORKERS`).
+- Los recursos regionales de AWS recorren `self.resolve_regions()` en paralelo con
+  `self._audit_regions`. Cualquier otro paralelismo usa `self.run_parallel`, que no pierde lo leído si caduca la sesión.
   Los clientes se obtienen con `self._client(servicio, región)`, que usa `AWS_CLIENT_CONFIG` y una caché.
 - Solo se permiten llamadas de lectura (`Describe*`, `Get*`, `List*`). Cualquier permiso nuevo
   debe estar dentro de `SecurityAudit` (AWS) o `Reader` (Azure), y se documenta en la tabla de permisos del README.

@@ -213,7 +213,7 @@ def run_audits(
         try:
             auditor.check_credentials()
         except ResourceAccessError as error:
-            # Not a bad credential: the service that checks it can't be reached.
+            # Not a bad credential: the service that checks it refused or failed.
             LOGGER.warning("%s Auditing anyway.", error)
     outcome = AuditOutcome()
     for auditor in auditors:
@@ -229,8 +229,8 @@ def run_audits(
             auditor.record_error(
                 next(iter(stopped), "audit"),
                 WHOLE_CHECK,
-                f"The {auditor.provider.value} audit stopped here, so the checks "
-                f"after this one did not run: {error}",
+                f"The {auditor.provider.value} audit stopped here: this check may be "
+                f"incomplete and the ones after it did not run: {error}",
             )
         outcome.errors.extend(auditor.errors)
         outcome.providers.append(auditor.provider)

@@ -18,7 +18,7 @@ Escribe y confirma con el usuario:
 - AWS: método `check_<nombre>(self) -> Iterator[Finding]` en `cloudtriage/cspm_auditor.py`, registrado en `audit()` con `yield from self.run_check("<check>", self.check_<nombre>)`.
 - Azure: lo mismo en `cloudtriage/azure_auditor.py`, recorriendo `self.resolve_subscriptions()`.
 - Clientes con `self._client(servicio, región)`. Usa paginadores siempre.
-- Regional: `ThreadPoolExecutor(max_workers=MAX_WORKERS)`, como hace `check_open_ports`.
+- Regional: `self._audit_regions(...)`, como hace `check_open_ports`. Otro paralelismo: `self.run_parallel(...)`. La función de cada región o recurso es un generador: así no se pierde lo leído si caduca la sesión.
 - Error en un recurso o región → `self.handle_resource_error(check, recurso, error)`. Si falla todo → `raise ResourceAccessError(...)`.
 - Hallazgos con `self._finding(...)`: descripción y remediación en inglés, concretas y accionables.
 - Lógica pura (evaluar una regla o una política) en funciones de módulo, para testearlas sin mocks.

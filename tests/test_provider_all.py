@@ -2,19 +2,25 @@
 
 import json
 from datetime import UTC, datetime
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import boto3
 import pytest
+from azure.core.exceptions import ClientAuthenticationError
 from botocore.exceptions import (
+    ClientError,
     CredentialRetrievalError,
     EndpointConnectionError,
+    LoginRefreshRequired,
+    RefreshWithMFAUnsupportedError,
     SSOTokenLoadError,
     TokenRetrievalError,
     UnauthorizedSSOTokenError,
 )
 
 from cloudtriage import cli
+from cloudtriage.azure_auditor import AzureSecurityAuditor
 from cloudtriage.core.base import BaseAuditor
 from cloudtriage.core.exceptions import (
     AuthenticationError,
@@ -26,7 +32,12 @@ from cloudtriage.cspm_auditor import AWSSecurityAuditor
 
 AWS, AZURE = CloudProvider.AWS, CloudProvider.AZURE
 EXPIRED = AuthenticationError("token caducado")
+SUBSCRIPTION = "00000000-0000-0000-0000-00000000000a"
 DENIED = ResourceAccessError("AccessDenied")
+
+
+def aws_auditor():
+    return AWSSecurityAuditor(session=boto3.Session(region_name="us-east-1"))
 
 
 def finding(name, severity=Severity.HIGH):
@@ -189,6 +200,144 @@ def test_unexpected_exceptions_are_not_hidden(tmp_path):
         run(tmp_path, Auditor(AWS, [finding("a")]), Auditor(AZURE, [ZeroDivisionError()]))
 
 
+def test_a_clean_provider_is_reported_when_the_other_stops_at_once(tmp_path):
+    code, report = run(tmp_path, Auditor(AWS, []), Auditor(AZURE, [EXPIRED]))
+
+    assert (code, report["findings"], report["metadata"]["grade"]) == (2, [], "A*")
+
+
+# ---------------------------------------------------------------------------
+# Los checks que trabajan en paralelo no pierden lo que ya leyeron
+# ---------------------------------------------------------------------------
+
+
+def client_error(code, operation="Operation"):
+    return ClientError({"Error": {"Code": code, "Message": "x"}}, operation)
+
+
+def collect(findings):
+    """Lista lo que sale antes de que la auditoría pare, y el error que la para."""
+    seen = []
+    with pytest.raises(AuthenticationError):
+        seen.extend(findings)
+    return seen
+
+
+@pytest.mark.parametrize("failing", ["ap-south-1", "eu-west-1", "us-east-1"])
+def test_other_regions_are_kept_when_one_reports_an_expired_session(failing):
+    auditor = aws_auditor()
+    auditor.regions = ["ap-south-1", "eu-west-1", "us-east-1"]
+
+    def audit_region(region, client):
+        yield finding(region)
+        if region == failing:
+            raise SSOTokenLoadError(error_msg="caducado")
+        yield finding(f"{region}-2")
+
+    seen = collect(auditor._audit_regions("open-ports", "ec2", "EC2", audit_region))
+
+    expected = {name for region in auditor.regions for name in (region, f"{region}-2")}
+    assert {item.id for item in seen} == expected - {f"{failing}-2"}
+
+
+def test_a_region_that_fails_after_a_finding_was_audited():
+    """Un error normal a mitad de una región no tira lo leído ni falla el check."""
+    auditor = aws_auditor()
+    auditor.regions = ["eu-west-1"]
+
+    def audit_region(region, client):
+        yield finding(region)
+        raise client_error("InternalError")
+
+    seen = list(auditor._audit_regions("open-ports", "ec2", "EC2", audit_region))
+
+    assert [item.id for item in seen] == ["eu-west-1"]
+    assert [error.resource for error in auditor.errors] == ["eu-west-1"]
+
+
+def test_public_database_is_kept_when_its_security_groups_report_an_expired_session():
+    auditor = aws_auditor()
+    instance = {
+        "DBInstanceIdentifier": "db",
+        "PubliclyAccessible": True,
+        "Endpoint": {"Port": 5432},
+        "VpcSecurityGroups": [{"VpcSecurityGroupId": "sg-1"}],
+    }
+    rds = MagicMock()
+    rds.get_paginator.return_value.paginate.return_value = [{"DBInstances": [instance]}]
+    with patch.object(auditor, "_groups_expose_port", side_effect=client_error("RequestExpired")):
+        [seen] = collect(auditor._audit_region_rds_instances("eu-west-1", rds))
+
+    assert seen.id == "aws-rds-public-eu-west-1-db"
+    assert "could not be checked" in seen.description
+
+
+@pytest.mark.parametrize(
+    "policy_public, expected", [(True, "s3-public-policy"), (False, "s3-public-access-block")]
+)
+def test_bucket_finding_is_kept_when_its_acl_reports_an_expired_session(policy_public, expected):
+    auditor = aws_auditor()
+    s3 = MagicMock()
+    s3.get_bucket_acl.side_effect = client_error("ExpiredToken")
+    with (
+        patch.object(auditor, "_bucket_region", return_value="eu-west-1"),
+        patch.object(auditor, "_client", return_value=s3),
+        patch.object(auditor, "_bucket_public_access_block", return_value={}),
+        patch.object(auditor, "_bucket_policy_is_public", return_value=policy_public),
+    ):
+        [seen] = collect(auditor._check_bucket_public_access({"Name": "web"}, {}))
+
+    assert seen.check_id == expected
+
+
+def test_other_buckets_are_kept_when_one_reports_an_expired_session():
+    auditor = aws_auditor()
+    pages = [{"Buckets": [{"Name": name} for name in ("a", "b", "c")]}]
+
+    def check(bucket, account_block):
+        yield finding(bucket["Name"])
+        if bucket["Name"] == "a":
+            raise EXPIRED
+
+    with (
+        patch.object(auditor, "s3_client") as s3,
+        patch.object(auditor, "_account_public_access_block", return_value={}),
+        patch.object(auditor, "_check_bucket_public_access", side_effect=check),
+    ):
+        s3.get_paginator.return_value.paginate.return_value = pages
+        seen = collect(auditor.check_public_s3_buckets())
+
+    assert [item.id for item in seen] == ["a", "b", "c"]
+
+
+def test_other_storage_accounts_are_kept_when_one_reports_an_expired_token():
+    def account(name):
+        return SimpleNamespace(
+            name=name,
+            id=f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg/x/{name}",
+            kind="StorageV2",
+            allow_blob_public_access=True,
+        )
+
+    def containers(resource_group, account_name):
+        if account_name == "a1":
+            raise ClientAuthenticationError(message="token caducado")
+        return [SimpleNamespace(name="datos", public_access="Container")]
+
+    client = MagicMock()
+    client.storage_accounts.list.return_value = [account("a1"), account("a2")]
+    client.blob_containers.list.side_effect = containers
+    auditor = AzureSecurityAuditor(
+        subscription_ids=[SUBSCRIPTION],
+        credential="credencial",
+        storage_client_factory=lambda credential, subscription: client,
+    )
+
+    seen = collect(auditor.check_storage_public_access())
+
+    assert f"azure-container-public-{SUBSCRIPTION}-a2-datos" in [item.id for item in seen]
+
+
 # ---------------------------------------------------------------------------
 # Sesiones de SSO y perfiles de AWS caducados
 # ---------------------------------------------------------------------------
@@ -201,11 +350,16 @@ def test_unexpected_exceptions_are_not_hidden(tmp_path):
         UnauthorizedSSOTokenError(),
         TokenRetrievalError(provider="sso", error_msg="caducado"),
         CredentialRetrievalError(provider="assume-role", error_msg="caducado"),
+        LoginRefreshRequired(),
+        RefreshWithMFAUnsupportedError(),
+        client_error("RequestExpired"),
+        client_error("ExpiredToken"),
+        client_error("AccessDenied", "AssumeRole"),
     ],
     ids=lambda error: type(error).__name__,
 )
 def test_expired_aws_sessions_are_authentication_errors(error):
-    auditor = AWSSecurityAuditor(session=boto3.Session(region_name="us-east-1"))
+    auditor = aws_auditor()
 
     assert isinstance(auditor.translate_error(error), AuthenticationError)
     with (
@@ -216,7 +370,19 @@ def test_expired_aws_sessions_are_authentication_errors(error):
 
 
 def test_network_errors_are_not_authentication_errors():
-    auditor = AWSSecurityAuditor(session=boto3.Session(region_name="us-east-1"))
     error = EndpointConnectionError(endpoint_url="https://sts.amazonaws.com")
 
-    assert isinstance(auditor.translate_error(error), ResourceAccessError)
+    assert isinstance(aws_auditor().translate_error(error), ResourceAccessError)
+
+
+@pytest.mark.parametrize("code", ["AccessDenied", "ServiceUnavailable", "Throttling"])
+def test_a_refused_sts_call_does_not_mean_invalid_credentials(code):
+    """La política de un endpoint de VPC puede cerrar STS y no el resto."""
+    auditor = aws_auditor()
+    error = client_error(code, "GetCallerIdentity")
+
+    with (
+        patch.object(auditor, "_client", side_effect=error),
+        pytest.raises(ResourceAccessError, match=code),
+    ):
+        auditor.check_credentials()
