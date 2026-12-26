@@ -417,10 +417,13 @@ class AzureSecurityAuditor(BaseAuditor):
         failed = 0
         for subscription_id in self.subscription_ids:
             LOGGER.info("Auditing storage accounts in %s...", subscription_id)
+            found = False
             try:
-                yield from self._audit_subscription(subscription_id)
+                for finding in self._audit_subscription(subscription_id):
+                    found = True
+                    yield finding
             except (AzureError, ResourceAccessError) as error:
-                failed += 1
+                failed += not found
                 self.handle_resource_error(
                     CHECK_STORAGE, f"subscription/{subscription_id}", error
                 )
@@ -442,19 +445,20 @@ class AzureSecurityAuditor(BaseAuditor):
         failed = 0
         for subscription_id in self.subscription_ids:
             LOGGER.info("Auditing network security groups in %s...", subscription_id)
-            read = False
+            found = False
             try:
                 client = self._network_client_factory(self.credential, subscription_id)
                 for group in client.network_security_groups.list_all():
-                    read = True
                     try:
-                        yield from self._nsg_findings(subscription_id, group)
+                        for finding in self._nsg_findings(subscription_id, group):
+                            found = True
+                            yield finding
                     except ResourceAccessError as error:
                         self.handle_resource_error(
                             CHECK_NSG, f"{subscription_id}/{group.name}", error
                         )
             except (AzureError, ResourceAccessError) as error:
-                failed += not read
+                failed += not found
                 self.handle_resource_error(
                     CHECK_NSG, f"subscription/{subscription_id}", error
                 )

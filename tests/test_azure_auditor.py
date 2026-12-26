@@ -373,6 +373,21 @@ def test_all_subscriptions_failing_fails_the_check():
     assert auditor.all_checks_failed is True
 
 
+def test_accounts_read_before_the_listing_fails_keep_the_check():
+    def accounts():
+        yield account("abierta", allow_public=True)
+        raise http_error(403, "AuthorizationFailed")
+
+    storage = FakeStorage()
+    storage.add(SUB_A).storage_accounts.list.side_effect = accounts
+    auditor = make_auditor(storage)
+
+    findings = list(auditor.check_storage_public_access())
+
+    assert len(findings) == 1
+    assert [error.resource for error in auditor.errors] == [f"subscription/{SUB_A}"]
+
+
 def test_failing_container_listing_is_partial_error():
     storage = FakeStorage()
     storage.add(
