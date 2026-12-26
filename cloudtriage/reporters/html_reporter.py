@@ -39,6 +39,8 @@ UI_TEXT: Final[dict[str, str]] = {
     "grade_C": "At risk: fix it this month",
     "grade_D": "High risk: fix it this week",
     "grade_F": "Exposed: fix it today",
+    "grade_None": "Nothing could be audited",
+    "nothing_audited": "Nothing could be audited, so this report does not say whether the account is safe.",
     "incomplete": "Incomplete audit: some checks or resources could not be read (see the end of the report).",
     "not_audited": "could not be audited",
     "fix_first": "Fix these first",

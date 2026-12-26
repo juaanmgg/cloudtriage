@@ -20,7 +20,8 @@ class BaseAuditor(ABC):
 
     Errors are split in two families:
 
-    * ``AuthenticationError`` (and ``ConfigurationError``) abort the audit.
+    * ``AuthenticationError`` (and ``ConfigurationError``) stop this auditor; the
+      CLI keeps what was already audited.
     * Failures of a single resource, region or check are recorded as
       :class:`ScanError` in :attr:`errors` and the audit continues.
     """
@@ -36,6 +37,14 @@ class BaseAuditor(ABC):
     @abstractmethod
     def audit(self) -> Iterator[Finding]:
         """Yield all findings discovered by the auditor."""
+
+    @abstractmethod
+    def check_credentials(self) -> None:
+        """Validate the credentials without auditing any resource.
+
+        Raise ``AuthenticationError`` if they are not valid and
+        ``ResourceAccessError`` if they could not be checked.
+        """
 
     def translate_error(self, error: Exception) -> CSPMError | None:
         """Map a provider SDK exception to a domain exception.

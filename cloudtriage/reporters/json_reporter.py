@@ -18,10 +18,11 @@ class JSONReporter(BaseReporter):
 
     def generate(self, report: ScanReport, output_dir: Path) -> Path:
         report_path = self.report_path(report, output_dir)
+        grade = report_grade(report)
         payload = {
             "metadata": {
                 **report.metadata.to_dict(),
-                "grade": report_grade(report) + ("*" if report.errors else ""),
+                "grade": f"{grade}*" if grade and report.errors else grade,
                 "hidden_findings": len(report.hidden),
             },
             "findings": [self._serialize(finding) for finding in report.findings],

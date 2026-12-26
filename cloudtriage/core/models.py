@@ -116,9 +116,12 @@ class ScanReport:
 
     ``hidden`` holds the findings left out by ``--min-severity``: reports do not
     list them, but they count for the grade and every report says how many.
+    ``audited`` is False when every check failed: an empty report then means
+    nothing, so it gets no grade.
     """
 
     metadata: ScanMetadata
     findings: tuple[Finding, ...] = ()
     errors: tuple[ScanError, ...] = ()
     hidden: tuple[Finding, ...] = ()
+    audited: bool = True

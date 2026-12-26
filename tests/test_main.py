@@ -366,6 +366,9 @@ class StubAuditor:
         self.regions = ["eu-west-1"] if provider is CloudProvider.AWS else []
         self.subscription_ids = ["sub"] if provider is CloudProvider.AZURE else []
 
+    def check_credentials(self):
+        pass
+
     def audit(self):
         return iter(self._findings)
 

@@ -34,6 +34,7 @@
   .grade-A, .grade-B { --grade: var(--good); }
   .grade-C, .grade-D { --grade: var(--high); }
   .grade-F { --grade: var(--critical); }
+  .grade-None { --grade: var(--quiet); }
   .notice { margin: 16px 0 0; padding: 10px 14px; border-left: 4px solid var(--high); background: var(--soft); font-size: 14px; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 24px; }
   .tile { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
@@ -78,8 +79,8 @@
     <p class="meta">{{ t.subscriptions }}: {{ metadata.azure_subscriptions | join(", ") if metadata.azure_subscriptions else t.all_subscriptions }}</p>
     {% endif %}
   </div>
-  <div class="grade grade-{{ grade }}" role="status" aria-label="{{ t.grade }} {{ grade }}{{ '*' if incomplete }}">
-    <b>{{ grade }}{{ "*" if incomplete }}</b>
+  <div class="grade grade-{{ grade }}" role="status" aria-label="{{ t.grade }} {{ grade ~ ('*' if incomplete else '') if grade else t.grade_None }}">
+    <b>{{ grade ~ ("*" if incomplete else "") if grade else "–" }}</b>
     <div><strong>{{ t.grade }}</strong><br>{{ t["grade_" ~ grade] }}</div>
   </div>
 </header>
@@ -110,6 +111,8 @@
   </li>
   {% endfor %}
 </ol>
+{% elif not grade %}
+<p>{{ t.nothing_audited }}</p>
 {% elif hidden %}
 <p>{{ t.none_visible }}</p>
 {% else %}

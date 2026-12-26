@@ -56,7 +56,10 @@ Cualquier cambio de checks, flags o permisos va en él. No hay versión en espa�
   aprendiste algo o te corrigieron. Si hay que repetirle algo a Claude dos veces, falta una línea en algún fichero.
 
 ## Modelo de errores (no romperlo)
-- `AuthenticationError` y `ConfigurationError` **abortan** la ejecución (código de salida 2).
+- `AuthenticationError` y `ConfigurationError` **paran** la auditoría de ese proveedor (código de salida 2).
+  Las credenciales de todos los proveedores se validan antes de auditar: si una falla, no se audita nada.
+  Si el error llega a mitad, `run_audits` conserva lo ya auditado, lo anota como error y sigue con el
+  siguiente proveedor. Si aún no se había auditado nada, aborta sin informe.
 - Si falla un recurso, una región o una suscripción, se llama a
   `self.handle_resource_error(check, recurso, error)` y la auditoría continúa como error parcial.
 - Si no se puede auditar nada en un check, se lanza `ResourceAccessError`. `run_check` lo

@@ -122,8 +122,12 @@ cloudtriage --provider all --output-dir ./reports
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_SECRET` | Service principal credentials (optional, through `DefaultAzureCredential`). |
 | `CSPM_PDF_FONT` | Path to a TrueType (`.ttf`) font for the PDF report. |
 
+Credentials for every selected provider are checked before auditing: if one is not valid,
+nothing is audited. If a session expires halfway, the reports keep what was already audited
+and list the gap as an error.
+
 **Exit codes:** `0` success · `1` the `--fail-on-severity` threshold was reached ·
-`2` configuration or credential error, every check failed, or partial errors with
+`2` configuration or credential error (also halfway), every check failed, or partial errors with
 `--fail-on-errors`. If both `1` and `2` apply, `1` wins, so a real exposure is never
 hidden behind a permissions error.
 
@@ -142,7 +146,7 @@ even with no findings.
   out, a last `INFO` row with id `cloudtriage-hidden-findings` says how many.
 - **PDF:** findings coloured by severity, then a section with anything that couldn't be audited.
 - **JSON:** an object with `metadata`, `findings` and `errors`. `metadata.grade` is the overall
-  grade, with the same asterisk as in HTML if something could not be audited (`A*`), and
+  grade, with the same asterisk as in HTML if something could not be audited (`A*`) and `null` if nothing could, and
   `metadata.hidden_findings` how many findings `--min-severity` left out. Finding ids are stable
   across runs (for example `aws-open-ssh-eu-west-1-sg-0123456789abcdef0`), so you can diff two audits.
 

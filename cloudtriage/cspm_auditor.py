@@ -17,8 +17,12 @@ from botocore.config import Config
 from botocore.exceptions import (
     BotoCoreError,
     ClientError,
+    CredentialRetrievalError,
+    LoginError,
     NoCredentialsError,
     PartialCredentialsError,
+    SSOError,
+    TokenRetrievalError,
 )
 
 from cloudtriage.core.base import BaseAuditor
@@ -30,6 +34,13 @@ from cloudtriage.core.exceptions import (
 )
 from cloudtriage.core.models import CloudProvider, Finding, SensitivePort, Severity
 
+# Expired SSO, `aws login` or assumed-role sessions fail before the request is sent.
+AWS_SESSION_ERRORS = (
+    CredentialRetrievalError,
+    LoginError,
+    SSOError,
+    TokenRetrievalError,
+)
 LOGGER = logging.getLogger(__name__)
 AWS_CLIENT_CONFIG = Config(
     connect_timeout=5,
@@ -326,6 +337,8 @@ class AWSSecurityAuditor(BaseAuditor):
         """Map botocore exceptions to domain exceptions."""
         if isinstance(error, (NoCredentialsError, PartialCredentialsError)):
             return AuthenticationError("No AWS credentials were found.")
+        if isinstance(error, AWS_SESSION_ERRORS):
+            return AuthenticationError(f"Invalid or expired AWS credentials: {error}")
         if isinstance(error, ClientError):
             code = error_code(error)
             if code in AWS_AUTH_ERROR_CODES:
@@ -341,13 +354,14 @@ class AWSSecurityAuditor(BaseAuditor):
         """Validate AWS credentials without auditing cloud resources."""
         try:
             self._client("sts").get_caller_identity()
-        except NoCredentialsError as error:
-            raise AuthenticationError("No AWS credentials were found.") from error
         except ClientError as error:
             raise AuthenticationError(
                 f"Could not validate the AWS credentials: {error}"
             ) from error
         except BotoCoreError as error:
+            translated = self.translate_error(error)
+            if isinstance(translated, AuthenticationError):
+                raise translated from error
             raise ResourceAccessError(
                 f"Could not reach AWS to validate the credentials: {error}"
             ) from error

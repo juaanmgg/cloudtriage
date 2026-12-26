@@ -11,8 +11,8 @@ from pathlib import Path
 
 from cloudtriage.azure_auditor import AzureSecurityAuditor
 from cloudtriage.core import __version__
-from cloudtriage.core.base import BaseAuditor
-from cloudtriage.core.exceptions import CSPMError
+from cloudtriage.core.base import WHOLE_CHECK, BaseAuditor
+from cloudtriage.core.exceptions import CSPMError, ResourceAccessError
 from cloudtriage.core.logger import setup_logging
 from cloudtriage.core.models import (
     CloudProvider,
@@ -156,6 +156,12 @@ class AuditOutcome:
     azure_subscriptions: list[str] = field(default_factory=list)
     checks_run: int = 0
     checks_failed: int = 0
+    stopped_early: bool = False
+
+    @property
+    def checks_finished(self) -> int:
+        """Checks that could audit something."""
+        return self.checks_run - self.checks_failed
 
     @property
     def all_checks_failed(self) -> bool:
@@ -196,10 +202,36 @@ def run_audits(
     regions: Sequence[str] | None = None,
     azure_subscription: str | None = None,
 ) -> AuditOutcome:
-    """Run the selected audits and aggregate findings and errors."""
+    """Run the selected audits and aggregate findings and errors.
+
+    Every credential is checked before auditing, so an invalid one aborts at
+    once. If an auditor has to stop later (a session that expires), what was
+    already audited is kept, the gap is recorded and the next provider runs.
+    """
+    auditors = build_auditors(provider, regions, azure_subscription)
+    for auditor in auditors:
+        try:
+            auditor.check_credentials()
+        except ResourceAccessError as error:
+            # Not a bad credential: the service that checks it can't be reached.
+            LOGGER.warning("%s Auditing anyway.", error)
     outcome = AuditOutcome()
-    for auditor in build_auditors(provider, regions, azure_subscription):
-        outcome.findings.extend(auditor.audit())
+    for auditor in auditors:
+        try:
+            for finding in auditor.audit():
+                outcome.findings.append(finding)
+        except CSPMError as error:
+            stopped = set(auditor.checks_run[-1:])
+            finished = set(auditor.checks_run) - set(auditor.checks_failed) - stopped
+            if not (outcome.findings or outcome.checks_finished or finished):
+                raise
+            outcome.stopped_early = True
+            auditor.record_error(
+                next(iter(stopped), "audit"),
+                WHOLE_CHECK,
+                f"The {auditor.provider.value} audit stopped here, so the checks "
+                f"after this one did not run: {error}",
+            )
         outcome.errors.extend(auditor.errors)
         outcome.providers.append(auditor.provider)
         outcome.regions.extend(getattr(auditor, "regions", ()))
@@ -329,7 +361,7 @@ def _run(args: argparse.Namespace) -> int:
         outcome.findings, fail_on
     )
     findings = filter_findings(outcome.findings, min_severity)
-    if not findings:
+    if not findings and not outcome.all_checks_failed:
         print("No findings for the selected filters.")
 
     report = ScanReport(
@@ -347,6 +379,7 @@ def _run(args: argparse.Namespace) -> int:
             for finding in outcome.findings
             if SEVERITY_RANK[finding.severity] < SEVERITY_RANK[min_severity]
         ),
+        audited=not outcome.all_checks_failed,
     )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for report_path in generate_reports(report, args.report_format, args.output_dir):
@@ -363,10 +396,16 @@ def _run(args: argparse.Namespace) -> int:
             "(see the errors section of the reports)."
         )
         return 2
-    # Precedence: a real exposure (1) outweighs an incomplete audit
-    # (2 with --fail-on-errors); both fail the job.
+    # Precedence: a real exposure (1) outweighs an incomplete audit (2 if it
+    # stopped early or with --fail-on-errors); both fail the job.
     if should_fail:
         return 1
+    if outcome.stopped_early:
+        LOGGER.error(
+            "The audit stopped before finishing; the reports only cover what "
+            "was audited (see their errors section)."
+        )
+        return 2
     if args.fail_on_errors and outcome.errors:
         LOGGER.error(
             "The audit is incomplete: %d partial errors (--fail-on-errors).",
