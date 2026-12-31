@@ -53,12 +53,16 @@ def overall_grade(findings: Iterable[Finding]) -> Grade:
     return "A"
 
 
-def report_grade(report: ScanReport) -> Grade:
+def report_grade(report: ScanReport) -> Grade | None:
     """Grade of the whole audit, with the findings the report does not list.
 
-    Reports add an asterisk to it if ``report.errors`` is not empty.
+    None if nothing could be audited. Reports add an asterisk to it if
+    ``report.errors`` is not empty.
     """
-    return overall_grade((*report.findings, *report.hidden))
+    findings = (*report.findings, *report.hidden)
+    if not report.audited and not findings:
+        return None
+    return overall_grade(findings)
 
 
 def hidden_notice(report: ScanReport) -> str:

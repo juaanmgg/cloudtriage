@@ -1,20 +1,21 @@
 """Tests del check nsg-open-ports: NSG de Azure con SSH o RDP abiertos a Internet."""
 
-import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from azure.core.exceptions import ClientAuthenticationError, HttpResponseError
 from azure.mgmt.network import models as network_models
 
+from cloudtriage import azure_auditor
 from cloudtriage.azure_auditor import (
     CHECK_NSG,
     AzureSecurityAuditor,
     nsg_exposes_port,
     port_in_ranges,
 )
-from cloudtriage.core.exceptions import AuthenticationError
+from cloudtriage.core.exceptions import AuthenticationError, ResourceAccessError
 
+EXPIRED_TOKEN = ClientAuthenticationError(message="token caducado")
 SUB_A = "00000000-0000-0000-0000-00000000000a"
 SUB_B = "00000000-0000-0000-0000-00000000000b"
 
@@ -252,14 +253,19 @@ def to_address(i):
         (to_address, to_address),
     ],
 )
-def test_a_full_nsg_is_evaluated_quickly(narrow, allow):
-    """Un NSG admite 1000 reglas: el análisis no puede tardar minutos."""
+def test_a_full_nsg_reads_each_rule_once(narrow, allow):
+    """Un NSG admite 1000 reglas: releerlas en cada comparación tarda minutos.
+
+    Cuenta lecturas y no segundos, para no depender de la carga de la máquina.
+    """
     rules = [rule(access="Deny", priority=100 + i, **narrow(i)) for i in range(499)]
     rules.append(rule(access="Deny", priority=1000))
     rules += [rule(priority=2000 + i, **allow(i + 1000)) for i in range(500)]
-    start = time.perf_counter()
-    assert not nsg_exposes_port(rules, 22)
-    assert time.perf_counter() - start < 3
+    with patch.object(
+        azure_auditor, "_rule_values", wraps=azure_auditor._rule_values
+    ) as reads:
+        assert not nsg_exposes_port(rules, 22)
+    assert reads.call_count <= 5 * len(rules)
 
 
 def test_partial_denies_are_not_added_up():
@@ -354,6 +360,40 @@ def test_all_subscriptions_failing_fails_the_check():
 
     assert findings == []
     assert auditor.checks_failed == [CHECK_NSG]
+
+
+def pages(*groups, error):
+    """Páginas del SDK: los grupos leídos y después un error."""
+    yield from groups
+    raise error
+
+
+def test_groups_read_before_the_token_expires_are_kept():
+    auditor = auditor_for({SUB_A: pages(nsg("a", rule()), error=EXPIRED_TOKEN)})
+    seen = []
+
+    with pytest.raises(AuthenticationError):
+        seen.extend(auditor.check_nsg_open_ports())
+
+    assert [f.id for f in seen] == [f"azure-nsg-open-ssh-{SUB_A}-rg-red-a"]
+
+
+def test_groups_read_before_a_partial_error_are_kept():
+    error = http_error("AuthorizationFailed")
+    auditor, findings = check({SUB_A: pages(nsg("a", rule()), error=error)})
+
+    assert [f.id for f in findings] == [f"azure-nsg-open-ssh-{SUB_A}-rg-red-a"]
+    assert [e.resource for e in auditor.errors] == [f"subscription/{SUB_A}"]
+    assert auditor.checks_failed == []
+
+
+def test_a_listing_cut_after_clean_groups_fails_the_check():
+    """Haber leído solo grupos limpios no permite decir que no hay problemas."""
+    error = http_error("AuthorizationFailed")
+    auditor = auditor_for({SUB_A: pages(nsg("limpio"), error=error)})
+
+    with pytest.raises(ResourceAccessError, match="No subscription"):
+        list(auditor.check_nsg_open_ports())
 
 
 def test_nsg_with_unexpected_id_is_partial_error():

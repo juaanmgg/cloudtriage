@@ -228,7 +228,7 @@ def test_check_credentials_without_network_is_resource_error(fake_session):
         endpoint_url="https://sts.amazonaws.com"
     )
 
-    with pytest.raises(ResourceAccessError, match="Could not reach AWS"):
+    with pytest.raises(ResourceAccessError, match="Could not validate"):
         AWSSecurityAuditor(session=fake_session).check_credentials()
 
 

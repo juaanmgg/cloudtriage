@@ -5,6 +5,8 @@ Si una decisión deja de valer, no se borra: se añade una nueva que la sustituy
 
 | Fecha | Decisión | Por qué |
 | :--- | :--- | :--- |
+| 2026-12 | Las credenciales de todos los proveedores se validan antes de auditar. Si una caduca a mitad, se escribe el informe con lo auditado y sale con 2 (o con 1 si se alcanza `--fail-on-severity`). Matiza «solo las credenciales inválidas abortan». Aprobado por Juan. | Con `--provider all`, un fallo de Azure tiraba todo lo encontrado en AWS. |
+| 2026-12 | Si fallan todos los checks, el informe no lleva nota (`metadata.grade` es `null`). Aprobado por Juan. | Salía «A*, Good» sin haber mirado nada. |
 | 2026-12 | `metadata.grade` del JSON lleva el mismo asterisco que el HTML si algo no se pudo auditar (`A*`). | Con todos los checks fallidos saldría una A: quien compare con `"A"` no debe darla por buena. |
 | 2026-12 | `--min-severity` filtra lo que se lista, no la nota: la nota cuenta todos los hallazgos y cada informe dice cuántos no lista. El JSON lleva los dos datos en `metadata`. Aprobado por Juan. | Con 5 HIGH ocultos salía una A y «No problems found»: justo la falsa tranquilidad que la herramienta debe evitar. |
 | 2026-12 | En el CSV, ese aviso es una última fila INFO con id `cloudtriage-hidden-findings`. Aprobado por Juan. | Se ve en Excel y no cambia las columnas. Un fichero aparte se pierde y un comentario rompe los lectores de CSV. |

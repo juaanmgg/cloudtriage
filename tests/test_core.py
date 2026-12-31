@@ -47,6 +47,9 @@ class FakeAuditor(BaseAuditor):
         for name, check in self._checks:
             yield from self.run_check(name, check)
 
+    def check_credentials(self):
+        pass
+
     def translate_error(self, error):
         if isinstance(error, SDKAuthError):
             return AuthenticationError(str(error))
@@ -181,6 +184,9 @@ def test_base_translate_error_returns_none():
 
         def audit(self):
             return iter(())
+
+        def check_credentials(self):
+            pass
 
     assert Plain().translate_error(Exception("x")) is None
     assert issubclass(ConfigurationError, CSPMError)

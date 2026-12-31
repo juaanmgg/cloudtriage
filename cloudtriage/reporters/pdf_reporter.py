@@ -7,7 +7,7 @@ from fpdf import FPDF
 
 from cloudtriage.core.exceptions import ConfigurationError
 from cloudtriage.core.models import ScanReport, Severity
-from cloudtriage.triage import hidden_notice
+from cloudtriage.triage import hidden_notice, report_grade
 
 from .base import BaseReporter
 
@@ -73,13 +73,17 @@ class PDFReporter(BaseReporter):
             pdf.ln(4)
 
         if not report.findings:
+            if report_grade(report) is None:
+                message = "Nothing could be audited."
+            elif report.hidden:
+                message = "No findings at the selected severity or above."
+            else:
+                message = "No findings."
             pdf.set_font("CSPMUnicode", size=11)
             pdf.cell(
                 0,
                 8,
-                "No findings at the selected severity or above."
-                if report.hidden
-                else "No findings.",
+                message,
                 new_x="LMARGIN",
                 new_y="NEXT",
             )

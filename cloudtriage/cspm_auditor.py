@@ -7,8 +7,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -17,8 +16,13 @@ from botocore.config import Config
 from botocore.exceptions import (
     BotoCoreError,
     ClientError,
+    CredentialRetrievalError,
+    LoginError,
     NoCredentialsError,
     PartialCredentialsError,
+    RefreshWithMFAUnsupportedError,
+    SSOError,
+    TokenRetrievalError,
 )
 
 from cloudtriage.core.base import BaseAuditor
@@ -30,20 +34,52 @@ from cloudtriage.core.exceptions import (
 )
 from cloudtriage.core.models import CloudProvider, Finding, SensitivePort, Severity
 
+# Expired SSO, `aws login` or assumed-role sessions fail before the request is sent.
+AWS_SESSION_ERRORS = (
+    CredentialRetrievalError,
+    LoginError,
+    RefreshWithMFAUnsupportedError,
+    SSOError,
+    TokenRetrievalError,
+)
 LOGGER = logging.getLogger(__name__)
 AWS_CLIENT_CONFIG = Config(
     connect_timeout=5,
     read_timeout=10,
     retries={"max_attempts": 3, "mode": "adaptive"},
 )
+# Answers of STS that say nothing about the credentials (a policy or a busy
+# service). Any other rejection means that they are not valid.
+STS_REFUSAL_CODES = frozenset(
+    {
+        "AccessDenied",
+        "InternalFailure",
+        "RequestLimitExceeded",
+        "ServiceUnavailable",
+        "Throttling",
+        "ThrottlingException",
+    }
+)
+# Calls botocore makes to get or renew a session: the auditor never makes them.
+AWS_SESSION_OPERATIONS = frozenset(
+    {
+        "AssumeRole",
+        "AssumeRoleWithSAML",
+        "AssumeRoleWithWebIdentity",
+        "CreateOAuth2Token",
+        "CreateToken",
+        "GetRoleCredentials",
+    }
+)
 # Error codes that mean invalid or expired credentials in any service: they
-# abort the audit instead of being recorded as a partial error.
+# stop the audit instead of being recorded as a partial error.
 AWS_AUTH_ERROR_CODES = frozenset(
     {
         "ExpiredToken",
         "ExpiredTokenException",
         "InvalidAccessKeyId",
         "InvalidClientTokenId",
+        "RequestExpired",
         "SignatureDoesNotMatch",
         "UnrecognizedClientException",
     }
@@ -51,7 +87,6 @@ AWS_AUTH_ERROR_CODES = frozenset(
 
 
 DEFAULT_REGION = "us-east-1"
-MAX_WORKERS = 10
 # Shape of an AWS region code: eu-west-1, us-gov-west-1, ap-southeast-4...
 REGION_PATTERN = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d+$")
 
@@ -178,6 +213,12 @@ def parse_report_date(value: str) -> datetime | None:
 def error_code(error: ClientError) -> str:
     """Return the AWS error code of a ClientError."""
     return str(error.response.get("Error", {}).get("Code", ""))
+
+
+def is_sts_refusal(error: ClientError) -> bool:
+    """True if STS refused or failed the call without judging the credentials."""
+    status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+    return status >= 500 or error_code(error) in STS_REFUSAL_CODES
 
 
 def parse_regions(value: str | None) -> list[str] | None:
@@ -326,9 +367,13 @@ class AWSSecurityAuditor(BaseAuditor):
         """Map botocore exceptions to domain exceptions."""
         if isinstance(error, (NoCredentialsError, PartialCredentialsError)):
             return AuthenticationError("No AWS credentials were found.")
+        if isinstance(error, AWS_SESSION_ERRORS):
+            return AuthenticationError(f"Invalid or expired AWS credentials: {error}")
         if isinstance(error, ClientError):
-            code = error_code(error)
-            if code in AWS_AUTH_ERROR_CODES:
+            if (
+                error_code(error) in AWS_AUTH_ERROR_CODES
+                or error.operation_name in AWS_SESSION_OPERATIONS
+            ):
                 return AuthenticationError(
                     f"Invalid or expired AWS credentials: {error}"
                 )
@@ -341,16 +386,14 @@ class AWSSecurityAuditor(BaseAuditor):
         """Validate AWS credentials without auditing cloud resources."""
         try:
             self._client("sts").get_caller_identity()
-        except NoCredentialsError as error:
-            raise AuthenticationError("No AWS credentials were found.") from error
-        except ClientError as error:
-            raise AuthenticationError(
-                f"Could not validate the AWS credentials: {error}"
-            ) from error
-        except BotoCoreError as error:
-            raise ResourceAccessError(
-                f"Could not reach AWS to validate the credentials: {error}"
-            ) from error
+        except (ClientError, BotoCoreError) as error:
+            translated = self.translate_error(error)
+            if isinstance(translated, AuthenticationError):
+                raise translated from error
+            message = f"Could not validate the AWS credentials: {error}"
+            if isinstance(error, ClientError) and not is_sts_refusal(error):
+                raise AuthenticationError(message) from error
+            raise ResourceAccessError(message) from error
 
     def check_iam_mfa(self) -> Iterator[Finding]:
         """Yield console users and the root account without MFA.
@@ -557,7 +600,7 @@ class AWSSecurityAuditor(BaseAuditor):
         check: str,
         service: str,
         label: str,
-        audit_region: Callable[[str, Any], list[Finding]],
+        audit_region: Callable[[str, Any], Iterable[Finding]],
     ) -> Iterator[Finding]:
         """Run ``audit_region(region, client)`` in parallel in every region.
 
@@ -571,17 +614,13 @@ class AWSSecurityAuditor(BaseAuditor):
         # Clients are created in this thread; using them from several is safe.
         clients = {region: self._client(service, region) for region in regions}
         failed_regions = 0
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            futures = [
-                (region, executor.submit(audit_region, region, client))
-                for region, client in clients.items()
-            ]
-            for region, future in futures:
-                try:
-                    yield from future.result()
-                except (ClientError, BotoCoreError) as error:
-                    failed_regions += 1
-                    self.handle_resource_error(check, region, error)
+        for region, findings, error in self.run_parallel(
+            lambda region: audit_region(region, clients[region]), clients
+        ):
+            yield from findings
+            if error is not None:
+                failed_regions += not findings
+                self.handle_resource_error(check, region, error)
         if regions and failed_regions == len(regions):
             raise ResourceAccessError(f"No {label} region could be audited.")
 
@@ -594,7 +633,7 @@ class AWSSecurityAuditor(BaseAuditor):
         reported.
         """
         LOGGER.info("Auditing public EBS and RDS snapshots in every region...")
-        parts: tuple[tuple[str, str, Callable[[str, Any], list[Finding]]], ...] = (
+        parts: tuple[tuple[str, str, Callable[[str, Any], Iterable[Finding]]], ...] = (
             ("ec2", "EC2", self._audit_region_ebs_snapshots),
             ("rds", "RDS", self._audit_region_rds_snapshots),
         )
@@ -611,31 +650,26 @@ class AWSSecurityAuditor(BaseAuditor):
         if len(failures) == len(parts):
             raise ResourceAccessError(" ".join(failures))
 
-    def _audit_region_ebs_snapshots(self, region: str, ec2_client: Any) -> list[Finding]:
-        findings: list[Finding] = []
+    def _audit_region_ebs_snapshots(self, region: str, ec2_client: Any) -> Iterator[Finding]:
         paginator = ec2_client.get_paginator("describe_snapshots")
         # Only this account's snapshots that every account can restore.
         pages = paginator.paginate(OwnerIds=["self"], RestorableByUserIds=["all"])
         for page in pages:
             for snapshot in page.get("Snapshots", []):
                 snapshot_id = str(snapshot["SnapshotId"])
-                findings.append(
-                    self._finding(
-                        "ebs-snapshot-public",
-                        f"{region}-{snapshot_id}",
-                        Severity.CRITICAL,
-                        "EC2",
-                        f"EBS snapshot: {snapshot_id} [{region}]",
-                        "The EBS snapshot is public: any AWS account can create "
-                        "a volume from it and read the whole disk.",
-                        "Make the snapshot private (Modify permissions > Private) "
-                        "and share it only with specific account ids if needed.",
-                    )
+                yield self._finding(
+                    "ebs-snapshot-public",
+                    f"{region}-{snapshot_id}",
+                    Severity.CRITICAL,
+                    "EC2",
+                    f"EBS snapshot: {snapshot_id} [{region}]",
+                    "The EBS snapshot is public: any AWS account can create "
+                    "a volume from it and read the whole disk.",
+                    "Make the snapshot private (Modify permissions > Private) "
+                    "and share it only with specific account ids if needed.",
                 )
-        return findings
 
-    def _audit_region_rds_snapshots(self, region: str, rds_client: Any) -> list[Finding]:
-        findings: list[Finding] = []
+    def _audit_region_rds_snapshots(self, region: str, rds_client: Any) -> Iterator[Finding]:
         kinds = (
             (
                 "describe_db_snapshots",
@@ -668,20 +702,17 @@ class AWSSecurityAuditor(BaseAuditor):
                         )
                         continue
                     if snapshot_is_public(response.get(attrs_key, {})):
-                        findings.append(
-                            self._finding(
-                                "rds-snapshot-public",
-                                f"{region}-{identifier}",
-                                Severity.CRITICAL,
-                                "RDS",
-                                f"{label}: {identifier} [{region}]",
-                                f"The {label} is public: any AWS account can "
-                                "restore it and read the whole database.",
-                                "Remove 'all' from the snapshot's restore "
-                                "permissions (Share snapshot > Private).",
-                            )
+                        yield self._finding(
+                            "rds-snapshot-public",
+                            f"{region}-{identifier}",
+                            Severity.CRITICAL,
+                            "RDS",
+                            f"{label}: {identifier} [{region}]",
+                            f"The {label} is public: any AWS account can "
+                            "restore it and read the whole database.",
+                            "Remove 'all' from the snapshot's restore "
+                            "permissions (Share snapshot > Private).",
                         )
-        return findings
 
     def check_rds_public(self) -> Iterator[Finding]:
         """Yield RDS instances marked as publicly accessible.
@@ -700,8 +731,7 @@ class AWSSecurityAuditor(BaseAuditor):
             CHECK_RDS_PUBLIC, "rds", "RDS", self._audit_region_rds_instances
         )
 
-    def _audit_region_rds_instances(self, region: str, rds_client: Any) -> list[Finding]:
-        findings: list[Finding] = []
+    def _audit_region_rds_instances(self, region: str, rds_client: Any) -> Iterator[Finding]:
         paginator = rds_client.get_paginator("describe_db_instances")
         for page in paginator.paginate():
             for instance in page.get("DBInstances", []):
@@ -715,14 +745,13 @@ class AWSSecurityAuditor(BaseAuditor):
                     if group.get("Status", "active") == "active"
                 ]
                 open_to_world: bool | None
+                failure: Exception | None = None
                 try:
                     open_to_world = self._groups_expose_port(region, group_ids, port)
                 except (ClientError, BotoCoreError) as error:
                     # The instance is public either way: report it as HIGH and
                     # record that its security groups could not be read.
-                    self.handle_resource_error(
-                        CHECK_RDS_PUBLIC, f"{region}/{identifier}", error
-                    )
+                    failure = error
                     open_to_world = None
                 severity = Severity.CRITICAL if open_to_world else Severity.HIGH
                 if open_to_world:
@@ -740,19 +769,20 @@ class AWSSecurityAuditor(BaseAuditor):
                         "; its security groups do not open its port to the whole "
                         "Internet today, but it is one rule change away from it"
                     )
-                findings.append(
-                    self._finding(
-                        CHECK_RDS_PUBLIC,
-                        f"{region}-{identifier}",
-                        severity,
-                        "RDS",
-                        f"RDS instance: {identifier} [{region}]",
-                        f"The database instance is publicly accessible{detail}.",
-                        "Turn off Public access on the instance (Modify > "
-                        "Connectivity) and reach it from inside the VPC.",
-                    )
+                yield self._finding(
+                    CHECK_RDS_PUBLIC,
+                    f"{region}-{identifier}",
+                    severity,
+                    "RDS",
+                    f"RDS instance: {identifier} [{region}]",
+                    f"The database instance is publicly accessible{detail}.",
+                    "Turn off Public access on the instance (Modify > "
+                    "Connectivity) and reach it from inside the VPC.",
                 )
-        return findings
+                if failure is not None:
+                    self.handle_resource_error(
+                        CHECK_RDS_PUBLIC, f"{region}/{identifier}", failure
+                    )
 
     def _groups_expose_port(
         self, region: str, group_ids: list[str], port: Any
@@ -774,13 +804,11 @@ class AWSSecurityAuditor(BaseAuditor):
         """Backward-compatible alias of :meth:`check_open_ports`."""
         return self.check_open_ports()
 
-    def _audit_region_ports(self, region: str, ec2_client: Any) -> list[Finding]:
-        findings: list[Finding] = []
+    def _audit_region_ports(self, region: str, ec2_client: Any) -> Iterator[Finding]:
         paginator = ec2_client.get_paginator("describe_security_groups")
         for page in paginator.paginate():
             for security_group in page["SecurityGroups"]:
-                findings.extend(self._security_group_findings(region, security_group))
-        return findings
+                yield from self._security_group_findings(region, security_group)
 
     def _security_group_findings(
         self, region: str, security_group: dict[str, Any]
@@ -857,16 +885,14 @@ class AWSSecurityAuditor(BaseAuditor):
             bucket for page in paginator.paginate() for bucket in page["Buckets"]
         ]
         failed = 0
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            for audited, findings in executor.map(
-                lambda bucket: self._check_bucket_public_access(
-                    bucket, account_block
-                ),
-                buckets,
-            ):
-                if not audited:
-                    failed += 1
-                yield from findings
+        for bucket, findings, error in self.run_parallel(
+            lambda bucket: self._check_bucket_public_access(bucket, account_block),
+            buckets,
+        ):
+            yield from findings
+            if error is not None:
+                failed += not findings
+                self.handle_resource_error(CHECK_S3, bucket["Name"], error)
         if buckets and failed == len(buckets):
             raise ResourceAccessError("No S3 bucket could be audited.")
 
@@ -992,26 +1018,23 @@ class AWSSecurityAuditor(BaseAuditor):
 
     def _check_bucket_public_access(
         self, bucket: dict[str, Any], account_block: dict[str, bool] | None
-    ) -> tuple[bool, list[Finding]]:
-        """Return ``(audited, findings)`` for one bucket.
+    ) -> Iterator[Finding]:
+        """Yield the findings of one bucket.
 
         ``account_block`` is None when the account setting could not be read;
         a CRITICAL finding then says that it might cancel the exposure.
 
-        ``audited`` is False when a partial error left nothing to say about it.
+        Errors are handled last, so that a session that expires does not lose
+        what is already known. An unreadable policy is raised to the caller.
         """
         bucket_name = bucket["Name"]
-        try:
-            region = self._bucket_region(bucket)
-            # Client in the bucket's region: avoids 301 redirects.
-            s3_client = self._client("s3", region)
-            bucket_block = self._bucket_public_access_block(s3_client, bucket_name)
-        except (ClientError, BotoCoreError) as error:
-            self.handle_resource_error(CHECK_S3, bucket_name, error)
-            return False, []
+        region = self._bucket_region(bucket)
+        # Client in the bucket's region: avoids 301 redirects.
+        s3_client = self._client("s3", region)
+        bucket_block = self._bucket_public_access_block(s3_client, bucket_name)
         effective = effective_public_access_block(account_block or {}, bucket_block)
         if is_fully_blocked(effective):
-            return True, []
+            return
 
         resource = f"S3 bucket: {bucket_name} [{region}]"
         account_note = (
@@ -1020,24 +1043,25 @@ class AWSSecurityAuditor(BaseAuditor):
             if account_block is None
             else ""
         )
-        findings: list[Finding] = []
+        exposed = False
+        policy_error: Exception | None = None
+        acl_error: Exception | None = None
         policy_public: bool | None = None
         try:
             policy_public = self._bucket_policy_is_public(s3_client, bucket_name)
         except (ClientError, BotoCoreError) as error:
-            self.handle_resource_error(CHECK_S3, bucket_name, error)
+            policy_error = error
         if policy_public and not effective["RestrictPublicBuckets"]:
-            findings.append(
-                self._finding(
-                    "s3-public-policy",
-                    bucket_name,
-                    Severity.CRITICAL,
-                    "S3",
-                    resource,
-                    "The bucket is public through its bucket policy." + account_note,
-                    "Remove the statements with Principal \"*\" from the policy or "
-                    "restrict them with conditions, and enable Block Public Access.",
-                )
+            exposed = True
+            yield self._finding(
+                "s3-public-policy",
+                bucket_name,
+                Severity.CRITICAL,
+                "S3",
+                resource,
+                "The bucket is public through its bucket policy." + account_note,
+                "Remove the statements with Principal \"*\" from the policy or "
+                "restrict them with conditions, and enable Block Public Access.",
             )
 
         policy_note = (
@@ -1046,46 +1070,39 @@ class AWSSecurityAuditor(BaseAuditor):
             if policy_public and effective["RestrictPublicBuckets"]
             else ""
         )
-        acl_unreadable = False
         if not effective["IgnorePublicAcls"]:
             try:
                 grants = public_acl_grants(s3_client.get_bucket_acl(Bucket=bucket_name))
             except (ClientError, BotoCoreError) as error:
-                self.handle_resource_error(CHECK_S3, f"{bucket_name} (ACL)", error)
-                acl_unreadable = True
+                acl_error = error
             else:
                 if grants:
                     who = " and ".join(
                         f"{group} ({', '.join(permissions)})"
                         for group, permissions in grants.items()
                     )
-                    findings.append(
-                        self._finding(
-                            "s3-public-acl",
-                            bucket_name,
-                            Severity.CRITICAL,
-                            "S3",
-                            resource,
-                            f"The bucket is public through its ACL: it gives access to {who}."
-                            + account_note
-                            + policy_note,
-                            "Remove the public grants from the bucket ACL and enable "
-                            "Block Public Access (IgnorePublicAcls cancels them at once).",
-                        )
+                    exposed = True
+                    yield self._finding(
+                        "s3-public-acl",
+                        bucket_name,
+                        Severity.CRITICAL,
+                        "S3",
+                        resource,
+                        f"The bucket is public through its ACL: it gives access to {who}."
+                        + account_note
+                        + policy_note,
+                        "Remove the public grants from the bucket ACL and enable "
+                        "Block Public Access (IgnorePublicAcls cancels them at once).",
                     )
 
-        if policy_public is None:
-            return bool(findings), findings
-        if findings:
-            return True, findings
-        description = (
-            "The bucket does not block public access (Block Public Access "
-            "is incomplete on both the bucket and the account)."
-        ) + policy_note
-        if acl_unreadable:
-            description += " Its ACL could not be read, so it may already be public."
-        return True, [
-            self._finding(
+        if not exposed and policy_error is None:
+            description = (
+                "The bucket does not block public access (Block Public Access "
+                "is incomplete on both the bucket and the account)."
+            ) + policy_note
+            if acl_error is not None:
+                description += " Its ACL could not be read, so it may already be public."
+            yield self._finding(
                 "s3-public-access-block",
                 bucket_name,
                 Severity.MEDIUM,
@@ -1095,7 +1112,10 @@ class AWSSecurityAuditor(BaseAuditor):
                 "Enable the 4 Block Public Access options on the account "
                 "or on the bucket.",
             )
-        ]
+        if acl_error is not None:
+            self.handle_resource_error(CHECK_S3, f"{bucket_name} (ACL)", acl_error)
+        if policy_error is not None:
+            raise policy_error
 
     @staticmethod
     def _bucket_public_access_block(

@@ -13,7 +13,6 @@ import logging
 import re
 from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -42,7 +41,6 @@ CHECK_STORAGE = "storage-public-access"
 CHECK_ACCOUNT_PUBLIC = "account-public"
 CHECK_CONTAINER_PUBLIC = "container-public"
 MANAGEMENT_SCOPE = "https://management.azure.com/.default"
-MAX_WORKERS = 10
 PUBLIC_CONTAINER_ACCESS = frozenset({"blob", "container"})
 INACTIVE_SUBSCRIPTION_STATES = frozenset({"disabled", "deleted"})
 SUBSCRIPTION_ID_PATTERN = re.compile(
@@ -419,10 +417,13 @@ class AzureSecurityAuditor(BaseAuditor):
         failed = 0
         for subscription_id in self.subscription_ids:
             LOGGER.info("Auditing storage accounts in %s...", subscription_id)
+            found = False
             try:
-                yield from self._audit_subscription(subscription_id)
+                for finding in self._audit_subscription(subscription_id):
+                    found = True
+                    yield finding
             except (AzureError, ResourceAccessError) as error:
-                failed += 1
+                failed += not found
                 self.handle_resource_error(
                     CHECK_STORAGE, f"subscription/{subscription_id}", error
                 )
@@ -444,24 +445,23 @@ class AzureSecurityAuditor(BaseAuditor):
         failed = 0
         for subscription_id in self.subscription_ids:
             LOGGER.info("Auditing network security groups in %s...", subscription_id)
+            found = False
             try:
                 client = self._network_client_factory(self.credential, subscription_id)
-                groups = list(client.network_security_groups.list_all())
+                for group in client.network_security_groups.list_all():
+                    try:
+                        for finding in self._nsg_findings(subscription_id, group):
+                            found = True
+                            yield finding
+                    except ResourceAccessError as error:
+                        self.handle_resource_error(
+                            CHECK_NSG, f"{subscription_id}/{group.name}", error
+                        )
             except (AzureError, ResourceAccessError) as error:
-                failed += 1
+                failed += not found
                 self.handle_resource_error(
                     CHECK_NSG, f"subscription/{subscription_id}", error
                 )
-                continue
-            for group in groups:
-                try:
-                    findings = list(self._nsg_findings(subscription_id, group))
-                except ResourceAccessError as error:
-                    self.handle_resource_error(
-                        CHECK_NSG, f"{subscription_id}/{group.name}", error
-                    )
-                    continue
-                yield from findings
         if failed == len(self.subscription_ids):
             raise ResourceAccessError("No subscription could be audited.")
 
@@ -506,42 +506,32 @@ class AzureSecurityAuditor(BaseAuditor):
             if enum_text(model_property(account, "kind")) != "FileStorage":
                 allowing.append(account)
         # Azure SDK clients are thread-safe.
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            for findings in executor.map(
-                lambda account: self._container_findings(
-                    client, subscription_id, account
-                ),
-                allowing,
-            ):
-                yield from findings
+        for account, findings, error in self.run_parallel(
+            lambda account: self._container_findings(client, subscription_id, account),
+            allowing,
+        ):
+            yield from findings
+            if error is not None:
+                self.handle_resource_error(
+                    CHECK_STORAGE, f"{subscription_id}/{account.name}", error
+                )
 
     def _container_findings(
         self, client: Any, subscription_id: str, account: Any
-    ) -> list[Finding]:
+    ) -> Iterator[Finding]:
         account_name = str(account.name)
-        try:
-            resource_group = resource_group_from_id(str(account.id))
-            containers = list(client.blob_containers.list(resource_group, account_name))
-        except (AzureError, ResourceAccessError) as error:
-            self.handle_resource_error(
-                CHECK_STORAGE, f"{subscription_id}/{account_name}", error
-            )
-            return []
+        resource_group = resource_group_from_id(str(account.id))
         explicit = model_property(account, "allow_blob_public_access") is True
-        findings = []
-        for container in containers:
+        for container in client.blob_containers.list(resource_group, account_name):
             access = enum_text(model_property(container, "public_access"))
             if access is not None and access.lower() in PUBLIC_CONTAINER_ACCESS:
-                findings.append(
-                    self._container_finding(
-                        subscription_id,
-                        account_name,
-                        str(container.name),
-                        access,
-                        explicit=explicit,
-                    )
+                yield self._container_finding(
+                    subscription_id,
+                    account_name,
+                    str(container.name),
+                    access,
+                    explicit=explicit,
                 )
-        return findings
 
     @staticmethod
     def _account_finding(

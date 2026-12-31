@@ -44,14 +44,26 @@ project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The JSON report has two new `metadata` fields: `grade` (A to F, with an
-  asterisk if something could not be audited, such as `A*`) and
-  `hidden_findings`, the number of findings left out by `--min-severity`.
+  asterisk if something could not be audited, such as `A*`, and `null` if nothing
+  could) and `hidden_findings`, the number of findings left out by `--min-severity`.
 - With `--min-severity`, the CSV report ends with an `INFO` row
   (`cloudtriage-hidden-findings`) when findings were left out. Without that
   option, or if nothing is left out, the CSV does not change.
+- Credentials for every selected provider are checked before the audit starts.
 
 ### Fixed
 
+- `--provider all` no longer loses the AWS results when Azure fails. If a session
+  expires or a provider has to stop halfway, the reports are written with what was
+  already audited, list the gap as an error, and the exit code is 2 (or 1 if
+  `--fail-on-severity` was reached).
+- An AWS SSO, `aws login` or assumed-role session (also with MFA) that expired or
+  can't be renewed is now a credential error. It used to show up as a list of partial
+  errors, with exit code 0 if any check had finished.
+- What was read in a region or subscription before it failed is now reported, next
+  to the error. It used to be dropped, and the check could count as failed.
+- When every check fails, the reports no longer show a grade or say "No problems
+  found": they say that nothing could be audited.
 - `--min-severity` no longer improves the grade: it counts every finding, listed
   or not. An account with only HIGH findings used to get an A and "No problems
   found" with `--min-severity CRITICAL`. Every report now says how many findings
