@@ -19,7 +19,6 @@ FONT_ENV_VAR = "CSPM_PDF_FONT"
 _WINDOWS_FONTS = Path(r"C:\Windows\Fonts")
 FONT_CANDIDATES = (
     # Windows: common fonts with full Unicode support
-    _WINDOWS_FONTS / "seguiemj.ttf",
     _WINDOWS_FONTS / "segoeui.ttf",
     _WINDOWS_FONTS / "arial.ttf",
     # Linux: DejaVu (available in most distributions)
@@ -39,6 +38,9 @@ class PDFReporter(BaseReporter):
     def generate(self, report: ScanReport, output_dir: Path) -> Path:
         report_path = self.report_path(report, output_dir)
         pdf = FPDF()
+        # With a color font (emoji), fpdf2 draws only its color glyphs and leaves
+        # the letters blank. Without color it uses the outlines of every glyph.
+        pdf.render_color_fonts = False
         pdf.add_page()
         font_path = self._font_path()
         pdf.add_font("CSPMUnicode", fname=str(font_path))

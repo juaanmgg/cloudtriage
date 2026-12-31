@@ -5,6 +5,8 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
+from fontTools.colorLib.builder import buildCOLR, buildCPAL
+from fontTools.ttLib import TTFont
 from fpdf import FPDF
 
 from cloudtriage.core.exceptions import ConfigurationError
@@ -17,6 +19,7 @@ from cloudtriage.core.models import (
     Severity,
 )
 from cloudtriage.reporters import CSVReporter, JSONReporter, PDFReporter
+from cloudtriage.reporters.pdf_reporter import FONT_CANDIDATES
 
 GENERATED_AT = datetime(2026, 11, 13, 8, 30, tzinfo=UTC)
 
@@ -126,6 +129,29 @@ def test_pdf_reporter_supports_unicode_text(tmp_path):
 
     assert report_path.exists()
     assert report_path.read_bytes().startswith(b"%PDF")
+
+
+def test_pdf_text_is_drawn_with_an_emoji_font(tmp_path, monkeypatch):
+    """Una fuente de color (Segoe UI Emoji) no puede dejar la página en blanco.
+
+    fpdf2 solo dibuja los glifos de la tabla COLR y vacía las letras. Lo hace
+    con fuentes Type3, sin incrustar los contornos (FontFile2).
+    """
+    font = TTFont(PDFReporter._font_path())
+    font["COLR"] = buildCOLR({"Z": [("Z", 0)]}, version=0)
+    font["CPAL"] = buildCPAL([[(1.0, 0.0, 0.0, 1.0)]])
+    path = tmp_path / "emoji.ttf"
+    font.save(path)
+    monkeypatch.setenv("CSPM_PDF_FONT", str(path))
+
+    pdf = PDFReporter().generate(sample_report(), tmp_path).read_bytes()
+
+    assert b"/FontFile2" in pdf
+    assert b"/Type3" not in pdf
+
+
+def test_emoji_fonts_are_not_chosen_by_default():
+    assert not [font for font in FONT_CANDIDATES if "emj" in font.name.lower()]
 
 
 class RecordingFPDF(FPDF):
