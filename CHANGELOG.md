@@ -68,6 +68,9 @@ project uses [Semantic Versioning](https://semver.org/).
   or not. An account with only HIGH findings used to get an A and "No problems
   found" with `--min-severity CRITICAL`. Every report now says how many findings
   are not listed.
+- The PDF report is no longer blank on Windows. It used the emoji font, whose
+  letters the PDF library does not draw. It now uses Segoe UI, and an emoji font
+  set in `CSPM_PDF_FONT` also works, without color.
 
 ## [3.0.0] - 2026-12-10
 
